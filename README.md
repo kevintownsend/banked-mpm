@@ -1,25 +1,34 @@
-# A Scalable Unsegmented Multi-port Memory for FPGA-based Systems
+# Banked Multi-Port Memory (`banked-mpm`)
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-Self-contained, synthesizable SystemVerilog (IEEE 1800) implementations of the two banked, unsegmented multi-port memory architectures presented in [*"A Scalable Unsegmented Multi-port Memory for FPGA-based Systems"*](./docs/paper/A_Scalable_Unsegmented_Multi-port_Memory_for_FPGA-based_Systems.pdf) (Reconfigurable Computing Laboratory, Iowa State University):
+A living, self-contained SystemVerilog (IEEE 1800) collection of banked, unsegmented multi-port memory architectures for FPGA-based systems—paired with an open-source verification, benchmarking, and synthesis harness.
 
-1. **Omega Multi-port Memory** (`rtl/omega_multi_port_memory.sv`) — uses per-port Linked List FIFOs and pipelined Omega multistage interconnect networks (`O(N log N)` logic scaling; scales up to 256 ports / 1 MB on Virtex-7 V2000T).
-2. **Fully-connected Multi-port Memory** (`rtl/fully_connected_multi_port_memory.sv`) — uses fully-connected crossbar networks with round-robin arbiters (`O(N^2)` logic scaling; higher throughput under uneven traffic and lower latency for smaller port counts, recommended below 16 ports).
-
-Both cores share an identical top-level SystemVerilog interface with 2D packed port arrays, expose a flat unsegmented address space via low-bit bank interleaving, buffer requests to resolve bank contention, and reorder read responses per port so reads return strictly in issue order.
+> **Relationship to the 2015 paper:** This repository is independent from the archival paper repo ([`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`](https://github.com/kevintownsend/A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems)). While it starts from the two baseline architectures introduced in [*"A Scalable Unsegmented Multi-port Memory for FPGA-based Systems"*](./docs/paper/A_Scalable_Unsegmented_Multi-port_Memory_for_FPGA-based_Systems.pdf), `banked-mpm` is no longer tied to reproducing the paper's exact implementation. It is maintained as an evolving codebase meant to improve on the original designs and provide a verified jumping-off point for engineers—and AI-assisted RTL workflows—building custom banked multi-port memories.
 
 ---
 
-## Architecture Comparison
+## Why This Repo
+
+Designing a banked multi-port memory from scratch is easy to get subtly wrong (pipeline alignment, `almost_full` skid margins, per-port ordering, BRAM inference, and congestion behavior). This repository provides:
+
+- **Verified baseline architectures** with an identical top-level SystemVerilog interface (`omega_multi_port_memory` and `fully_connected_multi_port_memory`).
+- **Modular, vendor-agnostic primitives** (`linked_list_fifo`, `omega_network_ff`, `basic_switch_ff`, `cross_bar`, `arbiter`, `reorder_queue`, `std_fifo`, `simple_ram`) that can be improved, swapped, or composed into new topologies.
+- **Fast closed-loop feedback** using Verilator linting/simulation, unit tests, a golden-model scoreboard, multi-pattern throughput/latency benchmarks, and Yosys/Vivado synthesis—making it straightforward to iterate manually or with AI coding tools while keeping correctness and performance measurable.
+
+---
+
+## Baseline Architectures
+
+Both cores share an identical top-level SystemVerilog interface with 2D packed port arrays, expose a flat unsegmented address space via low-bit bank interleaving, buffer requests to resolve bank contention, and reorder read responses per port so reads return strictly in issue order.
 
 | Property | Omega Multi-port Memory (`omega_multi_port_memory`) | Fully-connected Multi-port Memory (`fully_connected_multi_port_memory`) |
 | --- | --- | --- |
 | **Buffering** | `N` per-port `linked_list_fifo` blocks (`N` colors) | `N^2` `std_fifo` lanes inside two `cross_bar` networks |
 | **Routing Network** | Two pipelined `omega_network_ff` networks (`log2(N)` switch stages) | Two `cross_bar` networks (`N` independent `N:1` round-robin `arbiter`s) |
 | **Resource Scaling** | `~O(N log N)` LUTs/FFs | `~O(N^2)` LUTs/FFs |
-| **Max Ports (Virtex-7 V2000T)** | 256 ports | 64 ports |
+| **Max Ports (2015 Virtex-7 V2000T baseline)** | 256 ports | 64 ports |
 | **Segregated Access Throughput** | `~1/N` (periodic Omega schedule) | `~100%` (independent arbiters) |
 | **Recommended Use** | `>= 16` ports or area-constrained designs | `< 16` ports or lowest-latency / uneven traffic |
 
@@ -48,7 +57,7 @@ make test
 # Sweep port counts, data widths (including WIDTH=8), and buffer depths
 make test-matrix
 
-# Run the paper's 4 evaluation workloads (sequential, random, congested, segregated)
+# Run the 4 evaluation workloads (sequential, random, congested, segregated)
 make bench PORTS=4 REORDER_DEPTH=64 FIFO_DEPTH=64
 
 # Verify elaboration and synthesis with Yosys
@@ -58,7 +67,7 @@ make synth-yosys
 make synth-vivado TOP=omega_multi_port_memory PORTS=8
 make synth-vivado TOP=fully_connected_multi_port_memory PORTS=8
 
-# Build the paper PDF from LaTeX sources in docs/paper/ (requires pdflatex + bibtex)
+# Build the historical reference paper PDF in docs/paper/ (requires pdflatex + bibtex)
 make paper
 ```
 
@@ -68,7 +77,7 @@ make paper
 
 ```text
 .
-├── rtl/                                      # Self-contained synthesizable SystemVerilog cores
+├── rtl/                                      # Self-contained synthesizable SystemVerilog cores & primitives
 │   ├── omega_multi_port_memory.sv            # Omega-network multi-port memory top-level
 │   ├── fully_connected_multi_port_memory.sv  # Crossbar-based multi-port memory top-level
 │   ├── linked_list_fifo.sv                   # Shared-RAM multi-color FIFO (with synchronous reset FSM)
@@ -81,15 +90,15 @@ make paper
 │   └── simple_ram.sv                         # Synchronous single-port block RAM model
 ├── tb/
 │   ├── multi_port_memory_tb.sv               # Self-checking functional test suite (both cores)
-│   ├── multi_port_memory_bench.sv            # Paper benchmark suite (throughput & drain latency)
+│   ├── multi_port_memory_bench.sv            # Benchmark suite (throughput & drain latency)
 │   ├── multi_port_memory_gold.sv             # Reference behavioral multi-port memory model
 │   └── unit/                                 # Unit tests for every RTL submodule
 ├── synth/
 │   ├── vivado.tcl                            # Parameterized out-of-context Vivado synthesis
 │   ├── constraints.xdc                       # 250 MHz (4.0 ns) clock constraint
 │   └── yosys.ys                              # Yosys elaboration & assertion check
-├── docs/                                     # Architecture diagrams, scaling plots, and paper sources
-│   └── paper/                                # LaTeX sources, TikZ figures, Makefile, and built PDF
+├── docs/                                     # Architecture diagrams, baseline scaling plots, and reference paper
+│   └── paper/                                # Archival 2015 LaTeX sources, TikZ figures, and built PDF
 ├── .github/workflows/ci.yml                  # Automated lint, unit, matrix, and Yosys CI
 └── Makefile
 ```
@@ -152,7 +161,7 @@ Requests enter `send_cross_bar`, which contains `PORTS` independent `PORTS`-to-1
 
 ## Interface & Integration Guide
 
-Both `omega_multi_port_memory` and `fully_connected_multi_port_memory` share the exact same parameters (except `FIFO_DEPTH` default) and SystemVerilog port interface.
+Both `omega_multi_port_memory` and `fully_connected_multi_port_memory` share the exact same parameters (except `FIFO_DEPTH` default) and SystemVerilog port interface. New architectures added to this repository should target this same contract (or wrap it) so they plug cleanly into the shared testbench and benchmark suite.
 
 ### Parameters
 
@@ -228,9 +237,20 @@ omega_multi_port_memory #(
 
 ---
 
-## Paper Benchmark Results
+## Roadmap & Exploration Ideas
 
-The paper evaluates both memories across four read-access patterns (`sequential`, `random`, `congested`, `segregated`) on a Xilinx Virtex-7 V2000T (`WIDTH = 64`, `FRAGMENT_DEPTH = 512`). You can reproduce these workloads directly in simulation with `make bench`:
+Because this repo is meant to evolve beyond the original paper—and serve as a starting point for custom and AI-assisted designs—the following areas are natural next steps for contributions and experimentation:
+
+- **Harness & AI-assisted workflow**: Pluggable architecture selection across testbenches and benchmarks, automated side-by-side throughput/latency/area comparison reports (Verilator + Yosys/Vivado), SVA protocol assertions / formal checks (`sby`), and a concise architecture invariants guide (`AGENTS.md`).
+- **Baseline microarchitecture upgrades**: Work-conserving (skip-empty) round-robin arbitration in `arbiter.sv`, true dual-port BRAM banking (`2 × N/2` sub-networks sharing dual-port banks), decoupling `PORTS` from `BANKS` (over-banking and non-power-of-2 port counts), and configurable bank-address hashing to avoid power-of-2 stride hotspots.
+- **Integration & usability**: Byte write-enables (`wstrb`), optional out-of-order response mode (bypassing `reorder_queue` when callers track their own tags), and thin standard-interface wrappers (`valid`/`ready` and AXI4).
+- **New topologies & capabilities**: Demand-driven/adaptive multistage routing (Omega/Clos/Benes) to overcome the `1/N` segregated-access limit, timestamp/age-ordered cross-port coherence, and in-bank read-modify-write atomics.
+
+---
+
+## Historical Baseline Benchmarks
+
+The original 2015 paper evaluated both baseline memories across four read-access patterns (`sequential`, `random`, `congested`, `segregated`) on a Xilinx Virtex-7 V2000T (`WIDTH = 64`, `FRAGMENT_DEPTH = 512`). You can reproduce these workloads in simulation with `make bench`:
 
 ```bash
 make bench PORTS=8 REORDER_DEPTH=64 FIFO_DEPTH=64
@@ -243,10 +263,10 @@ make bench PORTS=8 REORDER_DEPTH=64 FIFO_DEPTH=64
 
 ## Citation
 
-If you use this work in research, please cite:
+This project builds on the architectures originally published in:
 
 ```bibtex
-@article{Townsend_A_Scalable_Unsegmented_2015,
+@article{Townsend_A_Scalable_Unsegmented_Multi-port_Memory_for_FPGA-based_Systems,
   author = {Townsend, Kevin R. and Attia, Osama G. and Jones, Phillip H. and Zambreno, Joseph},
   journal = {International Journal of Reconfigurable Computing},
   title = {{A Scalable Unsegmented Multi-port Memory for FPGA-based Systems}},
