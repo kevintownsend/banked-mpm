@@ -33,7 +33,10 @@ module arbiter #(
     output logic [PORTS-1:0]             almost_full
 );
 
-    logic [PORTS-1:0] almost_empty;
+    if (PORTS < 2) begin : chk_ports
+        $error("arbiter: PORTS (%0d) must be >= 2", PORTS);
+    end
+
     logic [PORTS-1:0] pop;
     logic [PORTS-1:0] empty;
     logic [WIDTH-1:0] fifo_q [0:PORTS-1];
@@ -55,27 +58,38 @@ module arbiter #(
             .empty(empty[lane]),
             /* verilator lint_off PINCONNECTEMPTY */
             .count(),
+            .almost_empty(),
             /* verilator lint_on PINCONNECTEMPTY */
-            .almost_empty(almost_empty[lane]),
             .almost_full(almost_full[lane])
         );
     end
 
-    logic [PORTS_ADDR_WIDTH-1:0] processing;
-    logic [PORTS_ADDR_WIDTH-1:0] next_processing;
-    logic [PORTS_ADDR_WIDTH-1:0] prev_processing;
+    localparam logic [PORTS-1:0] ONE = {{(PORTS-1){1'b0}}, 1'b1};
+
+    logic [PORTS-1:0]            rr_mask;
+    logic [PORTS-1:0]            req;
+    logic [PORTS-1:0]            masked_req;
+    logic [PORTS-1:0]            masked_grant_oh;
+    logic [PORTS-1:0]            unmasked_grant_oh;
+    logic [PORTS-1:0]            grant_oh;
+    logic [PORTS-1:0]            next_rr_mask;
+    logic [PORTS_ADDR_WIDTH-1:0] grant_idx;
+    logic [PORTS_ADDR_WIDTH-1:0] prev_grant_idx;
+
+    assign req               = ~empty;
+    assign masked_req        = req & rr_mask;
+    assign masked_grant_oh   = masked_req & (~masked_req + ONE);
+    assign unmasked_grant_oh = req        & (~req        + ONE);
+    assign grant_oh          = (|masked_req) ? masked_grant_oh : unmasked_grant_oh;
+    assign pop               = stall ? '0 : grant_oh;
+    assign next_rr_mask      = ~(grant_oh | (grant_oh - ONE));
 
     always_comb begin
-        pop = '0;
-        next_processing = processing;
-        if (!empty[processing] && !stall) begin
-            pop[processing] = 1'b1;
-        end
-        if (almost_empty[processing]) begin
-            next_processing = processing + 1'b1;
-        end
-        if (rst) begin
-            next_processing = '0;
+        grant_idx = '0;
+        for (int i = 0; i < PORTS; i++) begin
+            if (grant_oh[i]) begin
+                grant_idx = i[PORTS_ADDR_WIDTH-1:0];
+            end
         end
     end
 
@@ -84,17 +98,19 @@ module arbiter #(
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            processing      <= '0;
-            prev_processing <= '0;
-            r_valid         <= 1'b0;
-            r_valid2        <= 1'b0;
-            q               <= '0;
+            rr_mask        <= '1;
+            prev_grant_idx <= '0;
+            r_valid        <= 1'b0;
+            r_valid2       <= 1'b0;
+            q              <= '0;
         end else begin
-            processing      <= next_processing;
-            prev_processing <= processing;
-            q               <= fifo_q[prev_processing];
-            r_valid         <= |pop;
-            r_valid2        <= r_valid;
+            if (!stall && (|req)) begin
+                rr_mask <= next_rr_mask;
+            end
+            prev_grant_idx <= grant_idx;
+            q              <= fifo_q[prev_grant_idx];
+            r_valid        <= |pop;
+            r_valid2       <= r_valid;
         end
     end
 

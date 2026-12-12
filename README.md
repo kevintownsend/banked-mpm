@@ -84,7 +84,7 @@ make paper
 │   ├── omega_network_ff.sv                   # Pipelined Omega multistage interconnect network
 │   ├── basic_switch_ff.sv                    # 2-cycle pipelined 2x2 Banyan switch
 │   ├── cross_bar.sv                          # N-to-N crossbar built from N arbiters
-│   ├── arbiter.sv                            # N-to-1 round-robin arbiter with per-lane std_fifo
+│   ├── arbiter.sv                            # N-to-1 work-conserving round-robin arbiter with per-lane std_fifo
 │   ├── std_fifo.sv                           # Synchronous circular FIFO
 │   ├── reorder_queue.sv                      # Per-port read-response reordering buffer
 │   └── simple_ram.sv                         # Synchronous single-port block RAM model
@@ -242,7 +242,7 @@ omega_multi_port_memory #(
 Because this repo is meant to evolve beyond the original paper—and serve as a starting point for custom and AI-assisted designs—the following areas are natural next steps for contributions and experimentation:
 
 - **Harness & AI-assisted workflow**: Pluggable architecture selection across testbenches and benchmarks, automated side-by-side throughput/latency/area comparison reports (Verilator + Yosys/Vivado), SVA protocol assertions / formal checks (`sby`), and a concise architecture invariants guide (`AGENTS.md`).
-- **Baseline microarchitecture upgrades**: Work-conserving (skip-empty) round-robin arbitration in `arbiter.sv`, true dual-port BRAM banking (`2 × N/2` sub-networks sharing dual-port banks), decoupling `PORTS` from `BANKS` (over-banking and non-power-of-2 port counts), and configurable bank-address hashing to avoid power-of-2 stride hotspots.
+- **Baseline microarchitecture upgrades**: True dual-port BRAM banking (`2 × N/2` sub-networks sharing dual-port banks), decoupling `PORTS` from `BANKS` (over-banking and non-power-of-2 port counts), and configurable bank-address hashing to avoid power-of-2 stride hotspots.
 - **Integration & usability**: Byte write-enables (`wstrb`), optional out-of-order response mode (bypassing `reorder_queue` when callers track their own tags), and thin standard-interface wrappers (`valid`/`ready` and AXI4).
 - **New topologies & capabilities**: Demand-driven/adaptive multistage routing (Omega/Clos/Benes) to overcome the `1/N` segregated-access limit, timestamp/age-ordered cross-port coherence, and in-bank read-modify-write atomics.
 
