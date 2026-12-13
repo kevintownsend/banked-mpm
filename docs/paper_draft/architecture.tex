@@ -182,3 +182,10 @@ In the Omega multi-port memory design, the control for this network increments e
         \caption{A reorder queue tags incoming read requests with an ID (which is the address into the reorder queue memory) this allows the reorder queue to correct the order of the read responses.}
         \label{fig:reordermemory}
     \end{figure}
+
+\subsection{True Dual-Port BRAM Banking}
+\label{sec:dp_arch}
+
+Because FPGA Block RAM primitives are natively true dual-port (TDP), single-port bank architectures leave half of the available memory-bank bandwidth unused. The \texttt{dp\_fully\_connected\_multi\_port\_memory} and \texttt{dp\_omega\_multi\_port\_memory} cores exploit both BRAM ports by partitioning an $N$-port memory ($N \ge 4$, power of 2) into two independent $(N/2)$-port sub-networks (\texttt{dp\_fully\_connected\_half} and \texttt{dp\_omega\_half}) sharing $N/2$ dual-port banks (\texttt{rtl/simple\_tdp\_ram.sv}), each of depth $2 \times \mathrm{FRAGMENT\_DEPTH}$.
+
+This preserves the identical flat $N \times \mathrm{FRAGMENT\_DEPTH}$ address space and 2D packed-array external interface, using the lowest $\log_2(N/2)$ address bits to select the dual-port bank. For the Fully-connected variant, halving each crossbar reduces total interconnect buffering from $2N^2$ to $2(N/2)^2 \times 2 = N^2$ lane FIFOs (half the LUTRAMs, registers, and arbiter fan-in). For the Omega variant, each sub-network removes one switch stage ($\log_2(N)-1$ stages), halves the number of linked-list colors to $N/2$, reduces round-trip latency, and doubles segregated-access throughput from $1/N$ to $2/N$. To ensure Vivado infers native \texttt{RAMB36E1} TDP primitives rather than flip-flops, \texttt{simple\_tdp\_ram} uses two independent synchronous \texttt{always @(posedge clk)} port blocks sharing the memory array.

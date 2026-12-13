@@ -1,7 +1,7 @@
 # Parameterized out-of-context Vivado synthesis script
 # Usage:
 #   vivado -mode batch -source synth/vivado.tcl -tclargs \
-#     <top> <part> <ports> <width> <fragment_depth> <reorder_depth> <fifo_depth> <out_dir>
+#     <top> <part> <ports> <width> <fragment_depth> <reorder_depth> <fifo_depth> <out_dir> [<rtl_files_csv>]
 
 set top            [expr {$argc > 0 ? [lindex $argv 0] : "omega_multi_port_memory"}]
 set part           [expr {$argc > 1 ? [lindex $argv 1] : "xc7a200tfbg676-2"}]
@@ -11,24 +11,33 @@ set fragment_depth [expr {$argc > 4 ? [lindex $argv 4] : 512}]
 set reorder_depth  [expr {$argc > 5 ? [lindex $argv 5] : 64}]
 set fifo_depth     [expr {$argc > 6 ? [lindex $argv 6] : 64}]
 set out_dir        [expr {$argc > 7 ? [lindex $argv 7] : "./build/vivado"}]
+set rtl_files_csv  [expr {$argc > 8 ? [lindex $argv 8] : ""}]
 
 file mkdir $out_dir
 
-read_verilog -sv rtl/simple_ram.sv
-read_verilog -sv rtl/reorder_queue.sv
-
-if {$top eq "omega_multi_port_memory"} {
-    read_verilog -sv rtl/basic_switch_ff.sv
-    read_verilog -sv rtl/omega_network_ff.sv
-    read_verilog -sv rtl/linked_list_fifo.sv
-    read_verilog -sv rtl/omega_multi_port_memory.sv
-} elseif {$top eq "fully_connected_multi_port_memory"} {
-    read_verilog -sv rtl/std_fifo.sv
-    read_verilog -sv rtl/arbiter.sv
-    read_verilog -sv rtl/cross_bar.sv
-    read_verilog -sv rtl/fully_connected_multi_port_memory.sv
+if {$rtl_files_csv ne ""} {
+    foreach f [split $rtl_files_csv ","] {
+        if {$f ne ""} {
+            read_verilog -sv $f
+        }
+    }
 } else {
-    error "Unknown top module '$top'. Expected omega_multi_port_memory or fully_connected_multi_port_memory."
+    read_verilog -sv rtl/simple_ram.sv
+    read_verilog -sv rtl/reorder_queue.sv
+
+    if {$top eq "omega_multi_port_memory"} {
+        read_verilog -sv rtl/basic_switch_ff.sv
+        read_verilog -sv rtl/omega_network_ff.sv
+        read_verilog -sv rtl/linked_list_fifo.sv
+        read_verilog -sv rtl/omega_multi_port_memory.sv
+    } elseif {$top eq "fully_connected_multi_port_memory"} {
+        read_verilog -sv rtl/std_fifo.sv
+        read_verilog -sv rtl/arbiter.sv
+        read_verilog -sv rtl/cross_bar.sv
+        read_verilog -sv rtl/fully_connected_multi_port_memory.sv
+    } else {
+        error "Unknown top module '$top'. Pass <rtl_files_csv> or use omega_multi_port_memory / fully_connected_multi_port_memory."
+    }
 }
 
 read_xdc synth/constraints.xdc

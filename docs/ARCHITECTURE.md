@@ -100,34 +100,65 @@ Requests and responses share a deterministic lockstep schedule driven by `rr_cou
 
 ---
 
-## 5. Shared Primitives
+## 5. True Dual-Port BRAM Banking (`dp_fully_connected`, `dp_omega`)
 
-- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array`. Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`. Supports `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`) via `REORDER_USE_DISTRIBUTED_RAM` on both top-level cores.
+Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than leaving the second BRAM port idle in `simple_ram`, `dp_fully_connected_multi_port_memory` and `dp_omega_multi_port_memory` instantiate `HALF_PORTS = PORTS / 2` shared `simple_tdp_ram` banks of depth `BANK_DEPTH = 2 * FRAGMENT_DEPTH` (`PORTS >= 4`, power of 2; `dp_omega` requires `FIFO_DEPTH > PORTS/2`), and split the `PORTS` external ports into two independent `HALF_PORTS`-port sub-memories (`dp_fully_connected_half` / `dp_omega_half`) connected to Port A and Port B of each bank.
+
+- **Address mapping:** Preserves the exact flat `PORTS * FRAGMENT_DEPTH` address space; `addr[p][HALF_PORTS_ADDR_WIDTH-1:0]` selects one of `PORTS/2` TDP banks, and the upper `ADDR_WIDTH - HALF_PORTS_ADDR_WIDTH` bits index inside `2 * FRAGMENT_DEPTH`.
+- **Dual-port BRAM inference (`rtl/simple_tdp_ram.sv`):** Uses two separate `always @(posedge clk)` blocks (one per port) around `ram` wrapped in a narrow `/* verilator lint_off MULTIDRIVEN */` guard. Vivado requires separate port processes to recognize `simple_tdp_ram/ram_reg` as a TDP `RAMB36E1` template (putting both ports in one `always_ff` causes Vivado to synthesize `ram` out of flip-flops and LUT muxes).
+- **Structural gains:**
+  - `dp_fully_connected`: Halves interconnect FIFOs/arbiters (`N^2/2` vs `N^2` per direction), cutting 8-port LUTs by **44.8%** (`14540 -> 8030`), registers by **39.4%** (`14818 -> 8979`), and improving 250 MHz Vivado WNS from `-0.153 ns` to **`+0.385 ns`**.
+  - `dp_omega`: Drops one Omega switch stage (`log2(N)-1` vs `log2(N)`), halves `linked_list_fifo` colors (`N/2`), reduces `PORTS=8` Sequential drain from `28 -> 20` cycles, and doubles `Segregated` / `Congested` throughput (`1/N -> 2/N`).
+
+---
+
+## 6. Shared Primitives
+
+- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array`. Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`. Supports `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`) via `REORDER_USE_DISTRIBUTED_RAM` on all top-level cores.
 - **`rtl/simple_ram.sv`:** Synchronous single-port RAM (`always_ff @(posedge clk)` without reset) for clean BRAM inference across Vivado and Yosys.
+- **`rtl/simple_tdp_ram.sv`:** Synchronous true dual-port RAM using two independent `always @(posedge clk)` port processes (with narrow `MULTIDRIVEN` lint guard) for Vivado `RAMB36E1` TDP inference and Yosys compatibility.
 
 ---
 
-## 6. Measured Baselines (Living Ledger)
+## 7. Measured Baselines (Living Ledger)
 
-### Functional Benchmarks (`make bench-fc`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `FC_FIFO_DEPTH=32`, `CYCLES=10000`)
+### Functional Benchmarks (`make compare`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `CYCLES=10000`)
 
-| Core | Ports | Sequential (% / drain) | Random (% / drain) | Congested (% / drain) | Segregated (% / drain) |
-| --- | --- | --- | --- | --- | --- |
-| `fully_connected` | 4 | 100.00% / 13 | 97.15% / 70 | 25.30% / 129 | 100.00% / 10 |
-| `fully_connected` | 8 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
-| `fully_connected` | 16 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
+| Core | Ports | FIFO | Sequential (% / drain) | Random (% / drain) | Congested (% / drain) | Segregated (% / drain) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `omega` | 8 | 64 | 100.00% / 28 | 82.59% / 91 | 13.05% / 464 | 13.05% / 461 |
+| `dp_omega` | 8 | 64 | 100.00% / 20 | 93.31% / 82 | 25.59% / 252 | 25.59% / 250 |
+| `fully_connected` | 8 | 32 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
+| `dp_fully_connected` | 8 | 32 | 100.00% / 13 | 97.47% / 69 | 25.30% / 129 | 100.00% / 10 |
+| `omega` | 16 | 64 | 100.00% / 40 | 67.46% / 155 | 6.72% / 788 | 6.72% / 777 |
+| `dp_omega` | 16 | 64 | 100.00% / 28 | 81.88% / 92 | 13.05% / 464 | 13.05% / 460 |
+| `fully_connected` | 16 | 32 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
+| `dp_fully_connected` | 16 | 32 | 100.00% / 17 | 96.07% / 65 | 12.80% / 250 | 100.00% / 10 |
 
-### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `FC_FIFO_DEPTH=32`, 250 MHz / 4.000 ns)
+### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `PORTS=8`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, 250 MHz / 4.000 ns)
 
-| Core | Ports | Variant | Slice LUTs (Logic + LUTRAM) | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `fully_connected` | 8 | `FIFO/REORDER_USE_DISTRIBUTED_RAM=0` (BRAM buffers) | 7054 (7054 + 0) | 5026 | 1224 / 32 | 208 (144 RAMB36, 128 RAMB18) | -0.153 | -8.647 / 63 |
-| `fully_connected` | 8 | `FIFO/REORDER_USE_DISTRIBUTED_RAM=1` (default LUTRAM) | 14540 (7180 + 7360) | 14818 | 1224 / 32 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
+| Core | FIFO / Variant | Slice LUTs (Logic + LUTRAM) | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `omega` | 64 (default) | 6436 (5470 + 966) | 9816 | 64 / 0 | 20 (16 RAMB36, 8 RAMB18) | -1.243 | -277.629 / 736 |
+| `dp_omega` | 64 (default) | 5248 (4280 + 968) | 7484 | 64 / 0 | 20 (16 RAMB36, 8 RAMB18) | -1.242 | -276.900 / 712 |
+| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=0`) | 7054 (7054 + 0) | 5026 | 1224 / 32 | 208 (144 RAMB36, 128 RAMB18) | -0.153 | -8.647 / 63 |
+| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 14540 (7180 + 7360) | 14818 | 1224 / 32 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
+| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 8030 (4062 + 3968) | 8979 | 64 / 32 | 8 (8 RAMB36, 0 RAMB18) | **+0.385** | **0.000 / 0** |
 
 ---
 
-## 7. Architecture Change Log
+## 8. Architecture Change Log
 
+- **True Dual-Port BRAM banking (`rtl/simple_tdp_ram.sv`, `rtl/dp_fully_connected_*.sv`, `rtl/dp_omega_*.sv`):**
+  - **Motivation:** Single-port banks left half of each FPGA BRAM's port bandwidth unused; splitting an `N`-port core into `2 × (N/2)` sub-memories sharing `N/2` TDP banks halves crossbar size and Omega switch depth.
+  - **Measured impact (`PORTS=8`, `xc7a200tfbg676-2`, 250 MHz):**
+    - `dp_fully_connected` vs `fully_connected`: LUTs `14540 -> 8030` (`-44.8%`), Regs `14818 -> 8979` (`-39.4%`), BRAMs unchanged at `8` `RAMB36E1`, WNS `-0.153 ns -> +0.385 ns` (`0` failing endpoints), Congested throughput `12.80% -> 25.30%`.
+    - `dp_omega` vs `omega`: LUTs `6436 -> 5248` (`-18.5%`), Regs `9816 -> 7484` (`-23.8%`), Random throughput `82.59% -> 93.31%`, Segregated/Congested throughput `13.05% -> 25.59%`.
+    - At `PORTS=16` (Verilator + Yosys): `dp_fully_connected` matches 8-port `fully_connected` throughput (`96.07%` Random, `12.80%` Congested) with `46.7%` fewer Yosys cells (`26883 -> 14341`); `dp_omega` lifts Random throughput from `67.46%` to `81.88%`.
+
+- **Pluggable architecture harness (`archs.mk`, `scripts/compare.py`, `Makefile`, `tb/multi_port_memory_{tb,bench}.sv`, `synth/vivado.tcl`):**
+  - Replaced hardcoded 2-way `` `ifdef USE_FULLY_CONNECTED `` toggles with a single-point `archs.mk` registry and `ARCH=<name>` dispatch across `lint`, `test`, `test-matrix`, `bench`, `synth-yosys`, `synth-vivado`, and `compare`.
+  - Added `make compare` (`scripts/compare.py`) to run benchmarks and Yosys (and optionally Vivado with `WITH_VIVADO=1`) across registered architectures and emit Markdown summary tables plus `build/compare_summary.csv`.
 - **Shallow-buffer distributed RAM (`LUTRAM`) mode (`rtl/std_fifo.sv`, `rtl/reorder_queue.sv`, `rtl/arbiter.sv`, `rtl/cross_bar.sv`, top-levels):**
   - **Motivation:** Vivado 2025.1 inferred BRAM tiles for all `2 * N^2` 32-deep crossbar `std_fifo` lanes and `reorder_queue`s (`208` BRAM tiles at `PORTS=8`).
   - **Implementation:** Added `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`), plumbed as `FIFO_USE_DISTRIBUTED_RAM` and `REORDER_USE_DISTRIBUTED_RAM` while preserving identical cycle-level behavior (`std_fifo_tb` and `reorder_queue_tb` verify both modes in lockstep).
