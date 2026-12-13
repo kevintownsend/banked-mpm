@@ -2,9 +2,9 @@
 
 Unless otherwise specified we use a data width of 64. We set the depth of the memory to $PORTS \times 512$. This depth is where each bank is the size of 1 RAM block. A smaller depth will still cause the bank to consume a whole RAM block. A larger depth would cause the banks to consume more RAM blocks.
 
-    For synthesis we used Xilinx Synthesis Tools (XST) and targeted the Xilinx Virtex-7 V2000T. The V2000T has a relatively large number of logic blocks and RAM blocks, which helps us push the limits of these designs. These designs should also work well on Altera FPGAs, given the commonalities between the devices. Both Xilinx and Altera use a base depth of 32 for distributed RAM and a base depth of 512 for RAM blocks.
+    For the original 2015 baseline study reported in Table~\ref{tbl:resources}, we used Xilinx Synthesis Tools (XST) targeting the Xilinx Virtex-7 V2000T and ModelSim for behavioral simulation. The V2000T has a relatively large number of logic blocks and RAM blocks, which helped push the limits of these designs up to 256 ports. These designs also translate cleanly to other FPGA families given common 32-deep distributed RAM and 512-deep block RAM primitives.
 
-    We used the ModelSim logic simulator to evaluate the throughput and latency of each configuration. The testbench used for evaluation consists of four benchmarks. Each benchmark tests the read performance of different memory access patterns: {\em sequential}, {\em random}, {\em congested}, or {\em segregated}.
+    For ongoing living evaluation in \texttt{banked-mpm}, the repository replaces ModelSim/XST with an automated open-source and modern FPGA flow: Verilator~5.0 executes the self-checking test matrix against a golden behavioral model and runs the four workload benchmarks (\emph{sequential}, \emph{random}, \emph{congested}, and \emph{segregated} over 10{,}000 cycles via \texttt{tb/multi\_port\_memory\_bench.sv}), Yosys checks SystemVerilog elaboration and assertions, and Xilinx Vivado~2025.1 performs out-of-context synthesis targeting an Artix-7 (\texttt{xc7a200tfbg676-2}) at 250\,MHz (4.0\,ns clock period).
 
     The {\em sequential} benchmark begins by sending a read request to memory address 0 on each port. On the next clock cycle each port requests data from memory address 1. This continues unless a port stalls. On a stall, the memory address of that port does not increment until the memory resolves the stall.
 
@@ -17,7 +17,7 @@ Unless otherwise specified we use a data width of 64. We set the depth of the me
     We calculate the throughput of a given benchmark by measuring the ratio of read requests to potential read requests. If no stalls occur, the throughput equals 100\%. We calculate the latency by measuring the number of clock cycles between the last read request and the last read response. 
 \begin{table*}
     \center
-    \caption{Analysis of the two multi-port memory designs.}
+    \caption{Historical 2015 Virtex-7 V2000T baseline analysis of the two multi-port memory designs.}
     \label{tbl:resources}
 \begin{threeparttable}
 \begin{tabular}{|l|l|l|l|l|l|l|l|l|l|l|}

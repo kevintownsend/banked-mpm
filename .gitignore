@@ -21,3 +21,5 @@ transcript
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+docs/paper_draft/fig/*_standalone.pdf
+docs/paper_draft/fig/*_standalone.eps

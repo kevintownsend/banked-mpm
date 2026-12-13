@@ -16,13 +16,14 @@
 `timescale 1ns/1ps
 
 module omega_multi_port_memory #(
-    parameter int PORTS          = 8,
-    parameter int WIDTH          = 64,
-    parameter int FRAGMENT_DEPTH = 512,
-    parameter int REORDER_DEPTH  = 32,
-    parameter int FIFO_DEPTH     = REORDER_DEPTH,
-    localparam int DEPTH         = FRAGMENT_DEPTH * PORTS,
-    localparam int ADDR_WIDTH    = $clog2(DEPTH)
+    parameter int PORTS                       = 8,
+    parameter int WIDTH                       = 64,
+    parameter int FRAGMENT_DEPTH              = 512,
+    parameter int REORDER_DEPTH               = 32,
+    parameter int FIFO_DEPTH                  = REORDER_DEPTH,
+    parameter int REORDER_USE_DISTRIBUTED_RAM = (REORDER_DEPTH <= 64) ? 1 : 0,
+    localparam int DEPTH                      = FRAGMENT_DEPTH * PORTS,
+    localparam int ADDR_WIDTH                 = $clog2(DEPTH)
 ) (
     input  logic                            rst,
     input  logic                            clk,
@@ -104,7 +105,8 @@ module omega_multi_port_memory #(
         reorder_queue #(
             .WIDTH(RESP_DATA_WIDTH),
             .DEPTH(REORDER_DEPTH),
-            .D_INDEX_LOCATION(0)
+            .D_INDEX_LOCATION(0),
+            .USE_DISTRIBUTED_RAM(REORDER_USE_DISTRIBUTED_RAM)
         ) rq (
             .rst(r_rst),
             .clk(clk),

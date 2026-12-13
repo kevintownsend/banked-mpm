@@ -5,7 +5,7 @@ Operational guide for AI agents and contributors working in `banked-mpm`. See [R
 ## 1. Repository Scope & Principles
 
 - **Living codebase:** `banked-mpm` is independent from the archival 2015 paper repo (`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`). You are free to improve existing RTL, refine microarchitectures, and add new banked multi-port memory topologies.
-- **Archival paper directory:** Treat `docs/paper/` as read-only unless explicitly asked to modify it.
+- **Living documentation:** Keep `docs/ARCHITECTURE.md` updated whenever changing pipeline stages, arbitration, buffering, bank mapping, or baseline metrics. `docs/paper_draft/` is a living LaTeX draft (the archival 2015 publication lives in `A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`); update it and rebuild `docs/paper_draft/A_Banked_Multi-port_Memory.pdf` via `make paper` for major architectural additions or evaluations.
 - **Vendor-agnostic RTL:** Keep everything in `rtl/` self-contained, synthesizable IEEE 1800 SystemVerilog with zero vendor IP dependencies (no `.xci`, Xilinx/Intel primitives, or proprietary pragmas required for correctness).
 - **Preserve interface compatibility:** Top-level memory cores should expose the shared 2D packed-array interface (`rst`, `clk`, `rd_en`, `wr_en`, `d`, `q`, `addr`, `stall`, `valid`, `full`)—or provide a thin wrapper conforming to it—so they plug directly into `tb/multi_port_memory_tb.sv` and `tb/multi_port_memory_bench.sv`.
 
@@ -57,4 +57,4 @@ When adding a new RTL module or top-level memory architecture, keep the build an
 2. **Unit tests:** For any new building block, add a self-checking unit testbench in `tb/unit/<module>_tb.sv` and register it under `unit:` in `Makefile`.
 3. **Top-level integration:** Wire new top-level cores into `tb/multi_port_memory_tb.sv` and `tb/multi_port_memory_bench.sv`, and add corresponding `lint`, `test`, `test-matrix`, `bench`, and `synth-yosys` entries in `Makefile`.
 4. **Synthesis scripts:** Update `synth/yosys.ys` (or `Makefile`'s `synth-yosys` target) and `synth/vivado.tcl` so the new top-level module elaborates and synthesizes out-of-context.
-5. **Docs:** Update `README.md` (architecture comparison table, repository layout, and any new parameters/commands).
+5. **Docs:** Update `README.md` (architecture comparison table, repository layout, and any new parameters/commands), record microarchitecture/pipeline details and baseline deltas in `docs/ARCHITECTURE.md`, and update `docs/paper_draft/` for major architectural changes.

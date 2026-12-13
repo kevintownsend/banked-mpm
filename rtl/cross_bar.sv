@@ -16,13 +16,14 @@
 `timescale 1ns/1ps
 
 module cross_bar #(
-    parameter int WIDTH                 = 8,
-    parameter int IN_PORTS              = 8,
-    parameter int OUT_PORTS             = IN_PORTS,
-    parameter int FIFO_DEPTH            = 32,
-    parameter int OUT_PORT_ADDR_LSB     = 0,
-    parameter int ALMOST_FULL_THRESHOLD = 1,
-    localparam int OUT_PORTS_ADDR_WIDTH = $clog2(OUT_PORTS)
+    parameter int WIDTH                    = 8,
+    parameter int IN_PORTS                 = 8,
+    parameter int OUT_PORTS                = IN_PORTS,
+    parameter int FIFO_DEPTH               = 32,
+    parameter int OUT_PORT_ADDR_LSB        = 0,
+    parameter int ALMOST_FULL_THRESHOLD    = 1,
+    parameter int FIFO_USE_DISTRIBUTED_RAM = (FIFO_DEPTH <= 64) ? 1 : 0,
+    localparam int OUT_PORTS_ADDR_WIDTH    = $clog2(OUT_PORTS)
 ) (
     input  logic                            rst,
     input  logic                            clk,
@@ -44,7 +45,8 @@ module cross_bar #(
             .WIDTH(WIDTH),
             .PORTS(IN_PORTS),
             .FIFO_DEPTH(FIFO_DEPTH),
-            .ALMOST_FULL_THRESHOLD(ALMOST_FULL_THRESHOLD)
+            .ALMOST_FULL_THRESHOLD(ALMOST_FULL_THRESHOLD),
+            .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
         ) arb (
             .rst(rst),
             .clk(clk),
