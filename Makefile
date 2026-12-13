@@ -56,6 +56,7 @@ define run_unit
 endef
 
 unit: $(BUILD_DIR)
+	$(call run_unit,simple_tdp_ram_tb,rtl/simple_tdp_ram.sv,)
 	$(call run_unit,std_fifo_tb,rtl/std_fifo.sv,)
 	$(call run_unit,arbiter_tb,rtl/std_fifo.sv rtl/arbiter.sv,)
 	$(call run_unit,cross_bar_tb,rtl/std_fifo.sv rtl/arbiter.sv rtl/cross_bar.sv,)
