@@ -5,7 +5,7 @@
 
 A living, self-contained SystemVerilog (IEEE 1800) collection of banked, unsegmented multi-port memory architectures for FPGA-based systems—paired with an open-source verification, benchmarking, and synthesis harness.
 
-> **Relationship to the 2015 paper:** This repository is independent from the archival paper repo ([`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`](https://github.com/kevintownsend/A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems)). While it starts from the two baseline architectures introduced in [*"A Scalable Unsegmented Multi-port Memory for FPGA-based Systems"*](./docs/paper/A_Scalable_Unsegmented_Multi-port_Memory_for_FPGA-based_Systems.pdf), `banked-mpm` is no longer tied to reproducing the paper's exact implementation. It is maintained as an evolving codebase meant to improve on the original designs and provide a verified jumping-off point for engineers—and AI-assisted RTL workflows—building custom banked multi-port memories.
+> **Relationship to the 2015 paper:** This repository is independent from the archival paper repo ([`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`](https://github.com/kevintownsend/A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems)). While it starts from the two baseline architectures introduced in the 2015 IJRC paper (*"A Scalable Unsegmented Multi-port Memory for FPGA-based Systems"*), `banked-mpm` is no longer tied to reproducing the paper's exact implementation. It is maintained as an evolving codebase meant to improve on the original designs and provide a verified jumping-off point for engineers—and AI-assisted RTL workflows—building custom banked multi-port memories. Day-to-day microarchitecture, pipeline, and benchmark notes live in [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), alongside an evolving LaTeX draft in `docs/paper_draft/`.
 
 ---
 
@@ -67,7 +67,7 @@ make synth-yosys
 make synth-vivado TOP=omega_multi_port_memory PORTS=8
 make synth-vivado TOP=fully_connected_multi_port_memory PORTS=8
 
-# Build the historical reference paper PDF in docs/paper/ (requires pdflatex + bibtex)
+# Build the living draft paper PDF in docs/paper_draft/ (requires pdflatex + bibtex)
 make paper
 ```
 
@@ -97,8 +97,9 @@ make paper
 │   ├── vivado.tcl                            # Parameterized out-of-context Vivado synthesis
 │   ├── constraints.xdc                       # 250 MHz (4.0 ns) clock constraint
 │   └── yosys.ys                              # Yosys elaboration & assertion check
-├── docs/                                     # Architecture diagrams, baseline scaling plots, and reference paper
-│   └── paper/                                # Archival 2015 LaTeX sources, TikZ figures, and built PDF
+├── docs/                                     # Living architecture notes, diagrams, and draft paper
+│   ├── ARCHITECTURE.md                       # Living microarchitecture, pipeline, and benchmark notes
+│   └── paper_draft/                          # Living LaTeX manuscript draft & TikZ figures (PDF built via make paper, gitignored)
 ├── .github/workflows/ci.yml                  # Automated lint, unit, matrix, and Yosys CI
 └── Makefile
 ```

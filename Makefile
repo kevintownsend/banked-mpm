@@ -105,9 +105,9 @@ synth-vivado:
 		$(TOP) $(PART) $(PORTS) $(WIDTH) $(FRAGMENT_DEPTH) $(REORDER_DEPTH) $(if $(filter omega_multi_port_memory,$(TOP)),$(FIFO_DEPTH),$(FC_FIFO_DEPTH)) $(BUILD_DIR)/vivado_$(TOP)
 
 paper:
-	@echo "==> Building paper PDF in docs/paper"
-	$(MAKE) -C docs/paper
+	@echo "==> Building draft paper PDF in docs/paper_draft"
+	$(MAKE) -C docs/paper_draft
 
 clean:
 	rm -rf $(BUILD_DIR) obj_dir vivado *.vcd *.vvp *.csv *.jou *.log *.str .Xil work transcript
-	$(MAKE) -C docs/paper clean
+	$(MAKE) -C docs/paper_draft clean
