@@ -80,18 +80,20 @@ Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`P
 
 Requests and responses share a deterministic lockstep schedule driven by `rr_counter` (`i ^ rr_counter_fat[i]`):
 
-- `COUNTER_LL_STAGES = 1`, `SEND_MIN_STAGES = 2`, `PORTS_ADDR_WIDTH = $clog2(PORTS)`
-- `PIPE_DEPTH = COUNTER_LL_STAGES + SEND_MIN_STAGES + 2 + 2 * PORTS_ADDR_WIDTH + 2 * (PORTS_ADDR_WIDTH - 1)`
+- `COUNTER_LL_STAGES = 1`, `SEND_MIN_STAGES = 2`, `BANK_OUTPUT_REG = 1` (default, giving `BANK_LATENCY = 1 + (BANK_OUTPUT_REG != 0)` = `2` cycles), `PORTS_ADDR_WIDTH = $clog2(PORTS)`
+- `PIPE_DEPTH = COUNTER_LL_STAGES + SEND_MIN_STAGES + 1 + BANK_LATENCY + 2 * PORTS_ADDR_WIDTH + 2 * (PORTS_ADDR_WIDTH - 1)`
 - Each `omega_network_ff` has `PORTS_ADDR_WIDTH` stages of `basic_switch_ff`, and each `basic_switch_ff` adds **2 cycles** of latency (`*_in_r` -> `*_out`).
 - `request_min_control` taps `counter_pipeline` at `COUNTER_LL_STAGES + SEND_MIN_STAGES + 1 + 2*i`.
-- `recv_min_control` taps `counter_pipeline` at `COUNTER_LL_STAGES + SEND_MIN_STAGES + 2 + 2*PORTS_ADDR_WIDTH + 2*i`.
-- Any change to `linked_list_fifo`, `send_buffer_stage_data_r`, `basic_switch_ff`, or `simple_ram` latency requires recomputing these offsets.
+- `recv_min_control` taps `counter_pipeline` at `COUNTER_LL_STAGES + SEND_MIN_STAGES + 1 + BANK_LATENCY + 2*PORTS_ADDR_WIDTH + 2*i`.
+- Memory banks (`simple_ram` / `simple_tdp_ram`) enable `OUTPUT_REG = BANK_OUTPUT_REG` so Vivado absorbs the second output register (`DOA_REG`/`DOB_REG`) inside the BRAM primitive, and `recv_memory_valid_pipe` / `recv_memory_reorder_pipe` delay bank metadata by `BANK_LATENCY` cycles to match.
+- Any change to `linked_list_fifo`, `send_buffer_stage_data_r`, `basic_switch_ff`, or `BANK_OUTPUT_REG` requires keeping these tap offsets synchronized.
 
 ### `linked_list_fifo` (`rtl/linked_list_fifo.sv`)
 
-- Stores `FIFOS = PORTS` logical queues ("colors") in one shared data RAM + linked-pointer RAM + free-list pointer RAM.
+- Stores `FIFOS = PORTS` logical queues ("colors") in a single-port-write/read data BRAM (`ram`), distributed-RAM link table (`linked_ram`), distributed-RAM head/tail tables (`r_beg`, `r_end`), and a separate free-slot stack (`free_top` register + distributed `free_ram` stack + `free_sp`/`free_rd_idx` + registered `r_full`, `r_almost_full`, and dedicated sync-reset/CE `free_count`).
+- Separating the free-slot stack and push/pop RAM ports eliminates the combinational `state -> r_beg -> linked_ram -> free` critical loop, and setting `PREFETCH_POP_HEAD = 1` registers `r_beg[empty_check_fifo]` one cycle ahead using Omega's non-repeating lookahead schedule (`request_routing_check`).
 - Reserves one empty tail slot per color, so usable capacity is `FIFO_DEPTH - PORTS` (`FIFO_DEPTH > PORTS` enforced at elaboration).
-- Synchronous reset FSM (`RST_PTRS -> RST_LINKS -> STEADY`) clears head/tail/empty structures before deasserting `full`.
+- Synchronous reset FSM (`RST_PTRS -> RST_FREE -> STEADY`) initializes `r_beg`/`r_end` and the `free_ram` stack while holding `full` asserted.
 
 ### Known Bottlenecks & Next Levers
 
@@ -114,9 +116,9 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 
 ## 6. Shared Primitives
 
-- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array`. Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`. Supports `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`) via `REORDER_USE_DISTRIBUTED_RAM` on all top-level cores.
-- **`rtl/simple_ram.sv`:** Synchronous single-port RAM (`always_ff @(posedge clk)` without reset) for clean BRAM inference across Vivado and Yosys.
-- **`rtl/simple_tdp_ram.sv`:** Synchronous true dual-port RAM using two independent `always @(posedge clk)` port processes (with narrow `MULTIDRIVEN` lint guard) for Vivado `RAMB36E1` TDP inference and Yosys compatibility.
+- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array` (stored in distributed RAM `(* ram_style = "distributed" *) logic occupancy_array [0:DEPTH-1]`). Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`. Supports `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`) via `REORDER_USE_DISTRIBUTED_RAM` on all top-level cores.
+- **`rtl/simple_ram.sv`:** Synchronous single-port RAM (`always_ff @(posedge clk)` without reset) with optional `OUTPUT_REG` parameter (default `0`; set to `1` via `BANK_OUTPUT_REG` in `omega` for resetless `DOA_REG` BRAM output pipelining).
+- **`rtl/simple_tdp_ram.sv`:** Synchronous true dual-port RAM using two independent `always @(posedge clk)` port processes (with narrow `MULTIDRIVEN` lint guard) and optional `OUTPUT_REG` parameter (default `0`; set to `1` via `BANK_OUTPUT_REG` in `dp_omega` for `DOA_REG`/`DOB_REG` pipelining) for Vivado `RAMB36E1` TDP inference and Yosys compatibility.
 
 ---
 
@@ -126,12 +128,12 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 
 | Core | Ports | FIFO | Sequential (% / drain) | Random (% / drain) | Congested (% / drain) | Segregated (% / drain) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `omega` | 8 | 64 | 100.00% / 28 | 82.59% / 91 | 13.05% / 464 | 13.05% / 461 |
-| `dp_omega` | 8 | 64 | 100.00% / 20 | 93.31% / 82 | 25.59% / 252 | 25.59% / 250 |
+| `omega` | 8 | 64 | 100.00% / 29 | 82.77% / 92 | 13.05% / 465 | 13.05% / 459 |
+| `dp_omega` | 8 | 64 | 100.00% / 21 | 93.05% / 81 | 25.59% / 253 | 25.58% / 250 |
 | `fully_connected` | 8 | 32 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
 | `dp_fully_connected` | 8 | 32 | 100.00% / 13 | 97.47% / 69 | 25.30% / 129 | 100.00% / 10 |
-| `omega` | 16 | 64 | 100.00% / 40 | 67.46% / 155 | 6.72% / 788 | 6.72% / 777 |
-| `dp_omega` | 16 | 64 | 100.00% / 28 | 81.88% / 92 | 13.05% / 464 | 13.05% / 460 |
+| `omega` | 16 | 64 | 100.00% / 41 | 67.43% / 142 | 6.72% / 789 | 6.73% / 789 |
+| `dp_omega` | 16 | 64 | 100.00% / 29 | 82.00% / 105 | 13.05% / 465 | 13.05% / 462 |
 | `fully_connected` | 16 | 32 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
 | `dp_fully_connected` | 16 | 32 | 100.00% / 17 | 96.07% / 65 | 12.80% / 250 | 100.00% / 10 |
 
@@ -139,15 +141,25 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 
 | Core | FIFO / Variant | Slice LUTs (Logic + LUTRAM) | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `omega` | 64 (default) | 6436 (5470 + 966) | 9816 | 64 / 0 | 20 (16 RAMB36, 8 RAMB18) | -1.243 | -277.629 / 736 |
-| `dp_omega` | 64 (default) | 5248 (4280 + 968) | 7484 | 64 / 0 | 20 (16 RAMB36, 8 RAMB18) | -1.242 | -276.900 / 712 |
-| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=0`) | 7054 (7054 + 0) | 5026 | 1224 / 32 | 208 (144 RAMB36, 128 RAMB18) | -0.153 | -8.647 / 63 |
-| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 14540 (7180 + 7360) | 14818 | 1224 / 32 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
-| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 8030 (4062 + 3968) | 8979 | 64 / 32 | 8 (8 RAMB36, 0 RAMB18) | **+0.385** | **0.000 / 0** |
+| `omega` | 64 (`BANK_OUTPUT_REG=1`) | 5690 (4740 + 950) | 9489 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+0.990** | **0.000 / 0** |
+| `dp_omega` | 64 (`BANK_OUTPUT_REG=1`) | 4496 (3544 + 952) | 7156 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+1.011** | **0.000 / 0** |
+| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 13828 (6452 + 7376) | 14306 | 1160 / 0 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
+| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 7321 (3337 + 3984) | 8466 | 0 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+0.666** | **0.000 / 0** |
 
 ---
 
 ## 8. Architecture Change Log
+
+- **Omega & shared-primitive Fmax pipelining (`rtl/linked_list_fifo.sv`, `rtl/reorder_queue.sv`, `rtl/simple_ram.sv`, `rtl/simple_tdp_ram.sv`, `rtl/omega_multi_port_memory.sv`, `rtl/dp_omega_*.sv`):**
+  - **Motivation:** Vivado 2025.1 timing analysis showed `omega` and `dp_omega` stalled at ~191 MHz (`-1.243 ns` / `-1.242 ns` WNS) due to a multi-RAM combinational loop (`state -> r_beg -> linked_ram -> free`) inside `linked_list_fifo`, followed by a 64-FF `occupancy_array` mux tree in `reorder_queue` (`+0.463 ns`) and un-pipelined bank BRAM outputs (`+1.122 ns`).
+  - **Implementation:**
+    1. Refactored `linked_list_fifo` to separate the free-slot pool into a `free_top` register + distributed `free_ram` stack with direct `r_beg`/`r_end` read addressing, clean push-only writes on data/link RAMs, a dedicated sync-reset/CE `free_count` counter, and `PREFETCH_POP_HEAD=1` (enabled in `omega` and `dp_omega`) registering `r_beg[empty_check_fifo]` one cycle ahead.
+    2. Converted `reorder_queue`'s `occupancy_array` from packed flip-flops to distributed RAM (`RAM64X1D`).
+    3. Added optional `OUTPUT_REG` to `simple_ram` and `simple_tdp_ram` (enabled via `BANK_OUTPUT_REG=1` in `omega` / `dp_omega`) so Vivado absorbs `DOA_REG`/`DOB_REG` inside bank BRAMs (`PIPE_DEPTH` and `recv_min_control` updated with `BANK_LATENCY`).
+  - **Measured impact (`PORTS=8`, `xc7a200tfbg676-2`, 250 MHz):**
+    - `omega`: WNS `-1.243 ns -> +0.990 ns` (~191 -> **~332 MHz**, `+74%` Fmax, `0` failing endpoints), LUTs `6436 -> 5690` (`-11.6%`), Regs `9816 -> 9489`, F7 muxes `64 -> 0`.
+    - `dp_omega`: WNS `-1.242 ns -> +1.011 ns` (~191 -> **~335 MHz**, `+75%` Fmax, `0` failing endpoints), LUTs `5248 -> 4496` (`-14.3%`), Regs `7484 -> 7156`, F7 muxes `64 -> 0`.
+    - `dp_fully_connected` (from `reorder_queue` `occupancy_array` distributed RAM): WNS `+0.385 ns -> +0.666 ns` (~277 -> **~300 MHz**), LUTs `8030 -> 7321` (`-8.8%`), Regs `8979 -> 8466`.
 
 - **True Dual-Port BRAM banking (`rtl/simple_tdp_ram.sv`, `rtl/dp_fully_connected_*.sv`, `rtl/dp_omega_*.sv`):**
   - **Motivation:** Single-port banks left half of each FPGA BRAM's port bandwidth unused; splitting an `N`-port core into `2 × (N/2)` sub-memories sharing `N/2` TDP banks halves crossbar size and Omega switch depth.

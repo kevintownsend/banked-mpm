@@ -23,6 +23,7 @@ module linked_list_fifo #(
     parameter int GEN_EMPTY_CHECK          = 1,
     parameter int GEN_OVERFLOW_PROTECTION  = 1,
     parameter int GEN_UNDERFLOW_PROTECTION = 1,
+    parameter int PREFETCH_POP_HEAD        = 0,
     localparam int LOG2_FIFOS              = $clog2(FIFOS),
     localparam int LOG2_DEPTH              = $clog2(DEPTH)
 ) (
@@ -44,15 +45,27 @@ module linked_list_fifo #(
 );
 
     typedef enum logic [1:0] {
-        RST_PTRS  = 2'd0,
-        RST_LINKS = 2'd1,
-        STEADY    = 2'd2
+        RST_PTRS = 2'd0,
+        RST_FREE = 2'd1,
+        STEADY   = 2'd2
     } state_t;
 
-    localparam logic [LOG2_DEPTH:0] TWO = 2;
+    localparam int                     INIT_FREE     = DEPTH - FIFOS;
+    localparam logic [LOG2_DEPTH-1:0]  FREE_INIT_TOP = FIFOS[LOG2_DEPTH-1:0];
+    localparam logic [LOG2_DEPTH-1:0]  FREE_INIT_BASE = FREE_INIT_TOP + LOG2_DEPTH'(1);
+    localparam logic [LOG2_DEPTH-1:0]  RST_FREE_LAST = (INIT_FREE > 1) ? LOG2_DEPTH'(INIT_FREE - 2) : '0;
+    localparam logic [LOG2_FIFOS-1:0]  RST_PTRS_LAST = LOG2_FIFOS'(FIFOS - 1);
+    localparam logic [LOG2_DEPTH:0]    ONE_COUNT     = {{LOG2_DEPTH{1'b0}}, 1'b1};
+    localparam logic [LOG2_DEPTH:0]    TWO_COUNT     = {{(LOG2_DEPTH-1){1'b0}}, 2'd2};
 
-    state_t              state;
-    logic [LOG2_DEPTH:0] rst_cnt;
+    if ((PREFETCH_POP_HEAD != 0) && (GEN_EMPTY_CHECK == 0)) begin : chk_prefetch
+        $error("linked_list_fifo: PREFETCH_POP_HEAD != 0 requires GEN_EMPTY_CHECK != 0");
+    end
+
+    state_t               state;
+    logic [LOG2_FIFOS-1:0] rst_cnt;
+    logic                 r_full;
+    logic                 r_almost_full;
 
     logic steady;
     assign steady = !rst && (state == STEADY);
@@ -67,7 +80,7 @@ module linked_list_fifo #(
     end
 
     if (GEN_OVERFLOW_PROTECTION != 0) begin : gen_overflow_protection
-        assign push_internal = steady && push && !full;
+        assign push_internal = steady && push && !r_full;
     end else begin : gen_no_overflow_protection
         assign push_internal = steady && push;
     end
@@ -89,7 +102,7 @@ module linked_list_fifo #(
             if (rst) begin
                 // Cleared progressively during RST_PTRS
             end else if (state == RST_PTRS) begin
-                count_internal[rst_cnt[LOG2_FIFOS-1:0]] <= '0;
+                count_internal[rst_cnt] <= '0;
             end else if (state == STEADY) begin
                 if (pop_internal && push_internal && (push_fifo == pop_fifo)) begin
                     // Net count unchanged
@@ -107,35 +120,100 @@ module linked_list_fifo #(
         assign count = '0;
     end
 
-    logic [WIDTH-1:0]      ram        [0:DEPTH-1];
-    logic [LOG2_DEPTH:0]   linked_ram [0:DEPTH-1];
+    // Main payload RAM: infer BRAM (write-only on push, direct beg_curr read)
+    logic [WIDTH-1:0] ram [0:DEPTH-1];
+    logic [WIDTH-1:0] ram_q;
 
-    logic                  ram_we;
-    logic                  linked_we;
-    logic [LOG2_DEPTH-1:0] ram_addr_a;
-    logic [LOG2_DEPTH-1:0] ram_addr_b;
-    logic [WIDTH-1:0]      ram_q;
-    logic [LOG2_DEPTH:0]   linked_ram_d;
+    // Link RAM: next slot pointer per occupied node (no reset scrub needed)
+    (* ram_style = "distributed" *) logic [LOG2_DEPTH-1:0] linked_ram [0:DEPTH-1];
 
-    logic [LOG2_DEPTH-1:0] r_beg [0:FIFOS-1];
-    logic [LOG2_DEPTH-1:0] r_end [0:FIFOS-1];
-    logic [LOG2_DEPTH-1:0] beg_next;
-    logic [LOG2_DEPTH-1:0] end_next;
-    logic [LOG2_FIFOS-1:0] beg_ptr;
-    logic [LOG2_FIFOS-1:0] end_ptr;
-    logic [LOG2_DEPTH:0]   free;
-    logic [LOG2_DEPTH:0]   next_free;
+    // Free-slot stack: register-cached top + distributed RAM backing stack
+    (* ram_style = "distributed" *) logic [LOG2_DEPTH-1:0] free_ram [0:DEPTH-1];
+
+    // Per-color head (beg) and tail (end) pointer tables
+    (* ram_style = "distributed" *) logic [LOG2_DEPTH-1:0] r_beg [0:FIFOS-1];
+    (* ram_style = "distributed" *) logic [LOG2_DEPTH-1:0] r_end [0:FIFOS-1];
+
+    logic [LOG2_DEPTH-1:0] beg_curr;
+    logic [LOG2_DEPTH-1:0] end_curr;
+    logic [LOG2_DEPTH-1:0] empty_check;
+    logic [LOG2_DEPTH-1:0] linked_ram_q;
+
+    logic [LOG2_DEPTH-1:0] free_top;
+    logic [LOG2_DEPTH-1:0] free_sp;
+    logic [LOG2_DEPTH-1:0] free_rd_idx;
+    logic [LOG2_DEPTH-1:0] free_ram_q;
+    logic                  free_ram_we;
+    logic [LOG2_DEPTH-1:0] free_ram_d;
+
+    logic [LOG2_DEPTH-1:0] alloc_slot;
     logic                  beg_we;
     logic                  end_we;
+    logic [LOG2_FIFOS-1:0] beg_waddr;
+    logic [LOG2_FIFOS-1:0] end_waddr;
+    logic [LOG2_DEPTH-1:0] beg_next;
+    logic [LOG2_DEPTH-1:0] end_next;
+    logic [LOG2_DEPTH-1:0] rst_slot;
+
+    if (PREFETCH_POP_HEAD != 0) begin : gen_prefetch_head
+        logic [LOG2_DEPTH-1:0] r_beg_prefetch;
+        initial r_beg_prefetch = '0;
+        always_ff @(posedge clk) begin
+            r_beg_prefetch <= r_beg[empty_check_fifo];
+        end
+        assign beg_curr = r_beg_prefetch;
+
+`ifndef SYNTHESIS
+        logic [LOG2_FIFOS-1:0] prev_empty_check_fifo;
+        always_ff @(posedge clk) begin
+            prev_empty_check_fifo <= empty_check_fifo;
+            if (steady && pop_internal && (pop_fifo != prev_empty_check_fifo)) begin
+                $display("ERROR: %0t %m PREFETCH_POP_HEAD pop_fifo=%0d != prev empty_check_fifo=%0d",
+                         $time, pop_fifo, prev_empty_check_fifo);
+                $fatal(1);
+            end
+            if (steady && pop_internal && (r_beg_prefetch != r_beg[pop_fifo])) begin
+                $display("ERROR: %0t %m PREFETCH_POP_HEAD stale head=%0d != r_beg[%0d]=%0d",
+                         $time, r_beg_prefetch, pop_fifo, r_beg[pop_fifo]);
+                $fatal(1);
+            end
+        end
+`endif
+    end else begin : gen_direct_head
+        assign beg_curr = r_beg[pop_fifo];
+    end
+
+    assign end_curr     = r_end[push_fifo];
+    assign empty_check  = r_end[pop_fifo];
+    assign linked_ram_q = linked_ram[beg_curr];
+    assign free_ram_q   = free_ram[free_rd_idx];
+    assign alloc_slot   = pop_internal ? beg_curr : free_top;
+
+    assign free_ram_we  = (state == RST_FREE) ||
+                          (steady && pop_internal && !push_internal && !r_full);
+    assign free_ram_d   = (state == RST_FREE) ? (FREE_INIT_BASE + free_sp) : beg_curr;
+
+    assign rst_slot     = {{(LOG2_DEPTH-LOG2_FIFOS){1'b0}}, rst_cnt};
+    assign beg_we       = (!rst && (state == RST_PTRS)) || pop_internal;
+    assign end_we       = (!rst && (state == RST_PTRS)) || push_internal;
+    assign beg_waddr    = (state == RST_PTRS) ? rst_cnt : pop_fifo;
+    assign end_waddr    = (state == RST_PTRS) ? rst_cnt : push_fifo;
+    assign beg_next     = (state == RST_PTRS) ? rst_slot : linked_ram_q;
+    assign end_next     = (state == RST_PTRS) ? rst_slot : alloc_slot;
 
     initial begin
-        state      = RST_PTRS;
-        rst_cnt    = '0;
-        free       = FIFOS[LOG2_DEPTH:0];
-        free_count = DEPTH[LOG2_DEPTH:0] - FIFOS[LOG2_DEPTH:0];
-        ram_q      = '0;
+        state         = RST_PTRS;
+        rst_cnt       = '0;
+        r_full        = 1'b1;
+        r_almost_full = 1'b1;
+        free_top      = FREE_INIT_TOP;
+        free_sp       = '0;
+        free_rd_idx   = '0;
+        free_count    = INIT_FREE[LOG2_DEPTH:0];
+        ram_q         = '0;
         for (int i = 0; i < DEPTH; i++) begin
-            linked_ram[i] = i[LOG2_DEPTH:0] + 1'b1;
+            linked_ram[i] = '0;
+            free_ram[i]   = '0;
         end
         for (int i = 0; i < FIFOS; i++) begin
             r_beg[i] = i[LOG2_DEPTH-1:0];
@@ -144,41 +222,73 @@ module linked_list_fifo #(
     end
 
     always_ff @(posedge clk) begin
+        if (rst || (state == RST_PTRS)) begin
+            free_count <= INIT_FREE[LOG2_DEPTH:0];
+        end else if (push_internal ^ pop_internal) begin
+            free_count <= push_internal ? (free_count - 1'b1) : (free_count + 1'b1);
+        end
+    end
+
+    always_ff @(posedge clk) begin
         if (rst) begin
-            state      <= RST_PTRS;
-            rst_cnt    <= '0;
-            free       <= FIFOS[LOG2_DEPTH:0];
-            free_count <= DEPTH[LOG2_DEPTH:0] - FIFOS[LOG2_DEPTH:0];
+            state         <= RST_PTRS;
+            rst_cnt       <= '0;
+            r_full        <= 1'b1;
+            r_almost_full <= 1'b1;
+            free_top      <= FREE_INIT_TOP;
+            free_sp       <= '0;
+            free_rd_idx   <= '0;
         end else begin
             unique case (state)
                 RST_PTRS: begin
-                    free       <= FIFOS[LOG2_DEPTH:0];
-                    free_count <= DEPTH[LOG2_DEPTH:0] - FIFOS[LOG2_DEPTH:0];
-                    if (rst_cnt == FIFOS[LOG2_DEPTH:0] - 1'b1) begin
-                        state   <= RST_LINKS;
+                    r_full        <= 1'b1;
+                    r_almost_full <= 1'b1;
+                    free_top      <= FREE_INIT_TOP;
+                    free_sp       <= '0;
+                    free_rd_idx   <= '0;
+                    if (rst_cnt == RST_PTRS_LAST) begin
                         rst_cnt <= '0;
+                        if (INIT_FREE > 1) begin
+                            state <= RST_FREE;
+                        end else begin
+                            state         <= STEADY;
+                            r_full        <= 1'b0;
+                            r_almost_full <= 1'b1;
+                        end
                     end else begin
                         rst_cnt <= rst_cnt + 1'b1;
                     end
                 end
-                RST_LINKS: begin
-                    free       <= FIFOS[LOG2_DEPTH:0];
-                    free_count <= DEPTH[LOG2_DEPTH:0] - FIFOS[LOG2_DEPTH:0];
-                    if (rst_cnt == DEPTH[LOG2_DEPTH:0] - 1'b1) begin
-                        state   <= STEADY;
-                        rst_cnt <= '0;
+                RST_FREE: begin
+                    free_sp     <= free_sp + 1'b1;
+                    free_rd_idx <= free_sp;
+                    if (free_sp == RST_FREE_LAST) begin
+                        state         <= STEADY;
+                        r_full        <= 1'b0;
+                        r_almost_full <= (INIT_FREE < 2);
                     end else begin
-                        rst_cnt <= rst_cnt + 1'b1;
+                        r_full        <= 1'b1;
+                        r_almost_full <= 1'b1;
                     end
                 end
                 default: begin
-                    free <= next_free;
-                    if (pop_internal & push_internal) begin
-                        // Free count unchanged
-                    end else if (pop_internal) begin
-                        free_count <= free_count + 1'b1;
-                    end else if (push_internal) begin
-                        free_count <= free_count - 1'b1;
+                    if (push_internal && !pop_internal) begin
+                        r_full        <= (free_count == ONE_COUNT);
+                        r_almost_full <= (free_count <= TWO_COUNT);
+                        if (!r_almost_full) begin
+                            free_top    <= free_ram_q;
+                            free_sp     <= free_sp - 1'b1;
+                            free_rd_idx <= free_rd_idx - 1'b1;
+                        end
+                    end else if (pop_internal && !push_internal) begin
+                        r_full        <= 1'b0;
+                        r_almost_full <= r_full;
+                        if (r_full) begin
+                            free_top <= beg_curr;
+                        end else begin
+                            free_sp     <= free_sp + 1'b1;
+                            free_rd_idx <= free_sp;
+                        end
                     end
                 end
             endcase
@@ -186,40 +296,37 @@ module linked_list_fifo #(
     end
 
     always_ff @(posedge clk) begin
-        if (ram_we) begin
-            ram[ram_addr_a] <= d;
+        if (push_internal) begin
+            ram[end_curr] <= d;
         end
-        ram_q <= ram[ram_addr_b];
+        ram_q <= ram[beg_curr];
     end
     assign q = ram_q;
 
     always_ff @(posedge clk) begin
-        if (linked_we) begin
-            linked_ram[ram_addr_a] <= linked_ram_d;
+        if (push_internal) begin
+            linked_ram[end_curr] <= alloc_slot;
         end
     end
-    logic [LOG2_DEPTH:0] linked_ram_q;
-    assign linked_ram_q = linked_ram[ram_addr_b];
+
+    always_ff @(posedge clk) begin
+        if (free_ram_we) begin
+            free_ram[free_sp] <= free_ram_d;
+        end
+    end
 
     always_ff @(posedge clk) begin
         if (beg_we) begin
-            r_beg[beg_ptr] <= beg_next;
+            r_beg[beg_waddr] <= beg_next;
         end
         if (end_we) begin
-            r_end[end_ptr] <= end_next;
+            r_end[end_waddr] <= end_next;
         end
     end
 
-    logic [LOG2_DEPTH-1:0] beg_curr;
-    logic [LOG2_DEPTH-1:0] end_curr;
-    logic [LOG2_DEPTH-1:0] empty_check;
-    assign beg_curr    = r_beg[beg_ptr];
-    assign end_curr    = r_end[end_ptr];
-    assign empty_check = r_end[beg_ptr];
-
     assign empty       = !steady || (empty_check == beg_curr);
-    assign full        = !steady || free[LOG2_DEPTH];
-    assign almost_full = !steady || (free_count < TWO);
+    assign full        = rst || r_full;
+    assign almost_full = rst || r_almost_full;
 
     if (GEN_EMPTY_CHECK != 0) begin : gen_empty_check
         logic [LOG2_DEPTH-1:0] empty_check_2_beg;
@@ -231,70 +338,9 @@ module linked_list_fifo #(
         assign empty_check2 = 1'b1;
     end
 
-    always_comb begin
-        ram_we       = 1'b0;
-        linked_we    = 1'b0;
-        beg_next     = '0;
-        beg_we       = 1'b0;
-        end_we       = 1'b0;
-        end_next     = '0;
-        beg_ptr      = pop_fifo;
-        end_ptr      = push_fifo;
-        next_free    = free;
-        ram_addr_a   = end_curr;
-        ram_addr_b   = beg_curr;
-        linked_ram_d = '0;
-
-        if (state == RST_PTRS) begin
-            beg_we   = 1'b1;
-            end_we   = 1'b1;
-            beg_ptr  = rst_cnt[LOG2_FIFOS-1:0];
-            end_ptr  = rst_cnt[LOG2_FIFOS-1:0];
-            beg_next = rst_cnt[LOG2_DEPTH-1:0];
-            end_next = rst_cnt[LOG2_DEPTH-1:0];
-        end else if (state == RST_LINKS) begin
-            linked_we    = 1'b1;
-            ram_addr_a   = rst_cnt[LOG2_DEPTH-1:0];
-            linked_ram_d = rst_cnt + 1'b1;
-        end else if (steady) begin
-            if (push_internal && pop_internal) begin
-                ram_we       = 1'b1;
-                linked_we    = 1'b1;
-                beg_we       = 1'b1;
-                end_we       = 1'b1;
-                ram_addr_a   = end_curr;
-                linked_ram_d = {1'b0, beg_curr};
-                end_ptr      = push_fifo;
-                beg_ptr      = pop_fifo;
-                end_next     = beg_curr;
-                beg_next     = linked_ram_q[LOG2_DEPTH-1:0];
-                ram_addr_b   = beg_curr;
-            end else if (push_internal) begin
-                ram_we       = 1'b1;
-                linked_we    = 1'b1;
-                end_we       = 1'b1;
-                ram_addr_a   = end_curr;
-                linked_ram_d = free;
-                end_ptr      = push_fifo;
-                end_next     = free[LOG2_DEPTH-1:0];
-                ram_addr_b   = free[LOG2_DEPTH-1:0];
-                next_free    = linked_ram_q;
-            end else if (pop_internal) begin
-                beg_we       = 1'b1;
-                beg_next     = linked_ram_q[LOG2_DEPTH-1:0];
-                ram_addr_b   = beg_curr;
-                ram_addr_a   = beg_curr;
-                next_free    = {1'b0, beg_curr};
-                ram_we       = 1'b1;
-                linked_we    = 1'b1;
-                linked_ram_d = free;
-            end
-        end
-    end
-
 `ifndef SYNTHESIS
     always_ff @(posedge clk) begin
-        if (steady && push && full) begin
+        if (steady && push && r_full) begin
             $display("ERROR: %0t Overflow at %m", $time);
             $fatal(1);
         end

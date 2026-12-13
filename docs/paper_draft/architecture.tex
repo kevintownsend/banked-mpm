@@ -119,6 +119,8 @@ In the Omega multi-port memory design, the control for this network increments e
         \item On the third clock cycle (Fig.~\ref{fig:linked3}), the linked list receives a pop for a green message and a push for a red message. In this case the space that the green message was popped from gets pushed onto the red linked list. The free space linked list stays the same.
     \end{itemize}
 
+In the current pipelined implementation (\texttt{rtl/linked\_list\_fifo.sv}), the free-slot pool is decoupled from \texttt{linked\_ram} into a dedicated register-cached stack (\texttt{free\_top} plus distributed \texttt{free\_ram}) with direct read addressing on the head/tail pointer tables (\texttt{r\_beg}, \texttt{r\_end}) and write-only pushes to the data BRAM. Because the Omega control schedule scans non-repeating port colors one cycle early on \texttt{empty\_check\_fifo}, enabling \texttt{PREFETCH\_POP\_HEAD=1} pre-registers \texttt{r\_beg[empty\_check\_fifo]}, eliminating the multi-RAM combinational loop (\texttt{r\_beg -> linked\_ram -> r\_beg}) with zero added latency. Paired with an absorbed Block RAM output register (\texttt{BANK\_OUTPUT\_REG=1}, \texttt{DOA\_REG}/\texttt{DOB\_REG}) on the memory banks, both \texttt{omega} and \texttt{dp\_omega} lift 8-port Vivado~2025.1 post-synthesis frequency from $\sim$191\,MHz ($-1.243$\,ns WNS) to over 330\,MHz ($+0.990$\,ns / $+1.011$\,ns WNS).
+
 \subsection{Reorder Queue}
     \begin{figure}
         \center
@@ -160,7 +162,7 @@ In the Omega multi-port memory design, the control for this network increments e
 
     The buffering in both the Fully-connected and Omega memory ensures relatively high throughput, however, this buffering causes a problem for both memories, as read responses from different banks from the same port may come back out of order. Although out of order reads do not always cause an issue, to alleviate this issue we add reorder queues (Fig.~\ref{fig:reordermemory}) to both multi-port memory designs.
 
-    A reorder queue behaves similarly to a FIFO. However, some of the messages in between the head and tail pointer exist ``in flight'' (meaning the read request has been sent to a memory bank and has not yet come back) and not at the reorder queue memory. The reorder queue keeps track of the presence of messages with a bit array (a 1-bit wide RAM).
+    A reorder queue behaves similarly to a FIFO. However, some of the messages in between the head and tail pointer exist ``in flight'' (meaning the read request has been sent to a memory bank and has not yet come back) and not at the reorder queue memory. The reorder queue keeps track of the presence of messages with a bit array (a 1-bit distributed RAM, \texttt{ram\_style = "distributed"}, avoiding wide flip-flop multiplexers on \texttt{beg\_ptr} update).
 
     \figurename~\ref{fig:reorder} shows an example with 5 clock cycles of operation. In the initial state (Fig.~\ref{fig:reorder0}), the reorder queue has one present message and one in flight message.
 

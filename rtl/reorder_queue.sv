@@ -44,10 +44,10 @@ module reorder_queue #(
         r_rst <= rst;
     end
 
-    logic [ADDR_DEPTH_WIDTH:0] beg_ptr;
-    logic [ADDR_DEPTH_WIDTH:0] end_ptr;
-    logic [DEPTH-1:0]          occupancy_array;
-    state_t                    state;
+    logic [ADDR_DEPTH_WIDTH:0]                 beg_ptr;
+    logic [ADDR_DEPTH_WIDTH:0]                 end_ptr;
+    (* ram_style = "distributed" *) logic      occupancy_array [0:DEPTH-1];
+    state_t                                    state;
 
     logic                        occupancy_array_wr_en;
     logic                        occupancy_array_d;

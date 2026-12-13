@@ -22,6 +22,7 @@ module dp_omega_multi_port_memory #(
     parameter int REORDER_DEPTH               = 32,
     parameter int FIFO_DEPTH                  = REORDER_DEPTH,
     parameter int REORDER_USE_DISTRIBUTED_RAM = (REORDER_DEPTH <= 64) ? 1 : 0,
+    parameter int BANK_OUTPUT_REG             = 1,
     localparam int DEPTH                      = FRAGMENT_DEPTH * PORTS,
     localparam int ADDR_WIDTH                 = $clog2(DEPTH)
 ) (
@@ -75,7 +76,8 @@ module dp_omega_multi_port_memory #(
     for (genvar g = 0; g < HALF_PORTS; g++) begin : generate_tdp_bank
         simple_tdp_ram #(
             .WIDTH(WIDTH),
-            .DEPTH(BANK_DEPTH)
+            .DEPTH(BANK_DEPTH),
+            .OUTPUT_REG(BANK_OUTPUT_REG)
         ) bank (
             .clk    (clk),
             .wr_en_a(bank_wr_en_a[g]),
@@ -97,7 +99,8 @@ module dp_omega_multi_port_memory #(
         .BANK_ADDR_WIDTH            (BANK_ADDR_WIDTH),
         .REORDER_DEPTH              (REORDER_DEPTH),
         .FIFO_DEPTH                 (FIFO_DEPTH),
-        .REORDER_USE_DISTRIBUTED_RAM(REORDER_USE_DISTRIBUTED_RAM)
+        .REORDER_USE_DISTRIBUTED_RAM(REORDER_USE_DISTRIBUTED_RAM),
+        .BANK_OUTPUT_REG            (BANK_OUTPUT_REG)
     ) half_a (
         .r_rst     (r_rst),
         .clk       (clk),
@@ -122,7 +125,8 @@ module dp_omega_multi_port_memory #(
         .BANK_ADDR_WIDTH            (BANK_ADDR_WIDTH),
         .REORDER_DEPTH              (REORDER_DEPTH),
         .FIFO_DEPTH                 (FIFO_DEPTH),
-        .REORDER_USE_DISTRIBUTED_RAM(REORDER_USE_DISTRIBUTED_RAM)
+        .REORDER_USE_DISTRIBUTED_RAM(REORDER_USE_DISTRIBUTED_RAM),
+        .BANK_OUTPUT_REG            (BANK_OUTPUT_REG)
     ) half_b (
         .r_rst     (r_rst),
         .clk       (clk),

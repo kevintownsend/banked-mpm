@@ -16,8 +16,9 @@
 `timescale 1ns/1ps
 
 module simple_ram #(
-    parameter int WIDTH = 64,
-    parameter int DEPTH = 512,
+    parameter int WIDTH      = 64,
+    parameter int DEPTH      = 512,
+    parameter int OUTPUT_REG = 0,
     localparam int ADDR_WIDTH = $clog2(DEPTH)
 ) (
     input  logic                  clk,
@@ -28,12 +29,22 @@ module simple_ram #(
 );
 
     logic [WIDTH-1:0] ram [0:DEPTH-1];
+    logic [WIDTH-1:0] ram_q;
 
     always_ff @(posedge clk) begin
         if (wr_en) begin
             ram[addr] <= d;
         end
-        q <= ram[addr];
+        ram_q <= ram[addr];
+    end
+
+    if (OUTPUT_REG != 0) begin : gen_output_reg
+        // Resetless output register allows Vivado to pack DOA_REG inside BRAM
+        always_ff @(posedge clk) begin
+            q <= ram_q;
+        end
+    end else begin : gen_no_output_reg
+        assign q = ram_q;
     end
 
 endmodule

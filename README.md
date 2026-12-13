@@ -29,8 +29,8 @@ All four registered cores share an identical top-level SystemVerilog interface w
 | **Buffering** | `N` `linked_list_fifo` (`N` colors) | `N` `linked_list_fifo` (`N/2` colors) | `2 × N^2` `std_fifo` lanes | `2 × (N/2)^2` `std_fifo` lanes (`N^2/2`) |
 | **Routing Network** | `log2(N)`-stage Omega networks | Two `(N/2)`-port `log2(N)-1`-stage Omega networks | `N`-port crossbars (work-conserving RR) | Two `(N/2)`-port crossbars (work-conserving RR) |
 | **Segregated Throughput** | `~1/N` | `~2/N` | `~100%` | `~100%` |
-| **8-Port Vivado LUTs / BRAM / WNS** | `6436` / `20` / `-1.243 ns` | `5248` / `20` / `-1.242 ns` | `14540` / `8` / `-0.153 ns` | `8030` / `8` / `+0.385 ns` |
-| **Recommended Use** | Very high port counts (`>= 32`) | Area-constrained (`>= 16` ports) | `N = 2` (DP requires `>= 4`) | `< 16` ports (best area, throughput, and Fmax) |
+| **8-Port Vivado LUTs / BRAM / WNS** | `5690` / `20` / `+0.990 ns` | `4496` / `20` / `+1.011 ns` | `13828` / `8` / `-0.153 ns` | `7321` / `8` / `+0.666 ns` |
+| **Recommended Use** | Very high port counts (`>= 32`) | Highest Fmax & lowest LUTs (`>= 16` ports) | `N = 2` (DP requires `>= 4`) | Best all-around `< 16` ports (high throughput & `+0.666 ns` WNS) |
 
 ---
 
