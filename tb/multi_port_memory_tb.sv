@@ -38,47 +38,41 @@ module multi_port_memory_tb;
     logic [PORTS-1:0]                 valid;
     logic [PORTS-1:0]                 full;
 
-`ifdef USE_FULLY_CONNECTED
-    localparam string ARCH_NAME = "fully_connected";
-    fully_connected_multi_port_memory #(
-        .PORTS(PORTS),
-        .WIDTH(WIDTH),
-        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
-        .REORDER_DEPTH(REORDER_DEPTH),
-        .FIFO_DEPTH(FIFO_DEPTH)
-    ) dut (
-        .rst(rst),
-        .clk(clk),
-        .rd_en(rd_en),
-        .wr_en(wr_en),
-        .d(d),
-        .q(q),
-        .addr(addr),
-        .stall(stall),
-        .valid(valid),
-        .full(full)
-    );
-`else
-    localparam string ARCH_NAME = "omega";
-    omega_multi_port_memory #(
-        .PORTS(PORTS),
-        .WIDTH(WIDTH),
-        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
-        .REORDER_DEPTH(REORDER_DEPTH),
-        .FIFO_DEPTH(FIFO_DEPTH)
-    ) dut (
-        .rst(rst),
-        .clk(clk),
-        .rd_en(rd_en),
-        .wr_en(wr_en),
-        .d(d),
-        .q(q),
-        .addr(addr),
-        .stall(stall),
-        .valid(valid),
-        .full(full)
-    );
+`ifndef DUT_MODULE
+    `ifdef USE_FULLY_CONNECTED
+        `define DUT_MODULE fully_connected_multi_port_memory
+        `define DUT_ARCH   fully_connected
+    `else
+        `define DUT_MODULE omega_multi_port_memory
+        `define DUT_ARCH   omega
+    `endif
 `endif
+`ifndef DUT_ARCH
+    `define DUT_ARCH `DUT_MODULE
+`endif
+`define MPM_STR_INNER(x) `"x`"
+`define MPM_STR(x) `MPM_STR_INNER(x)
+
+    localparam string ARCH_NAME = `MPM_STR(`DUT_ARCH);
+
+    `DUT_MODULE #(
+        .PORTS(PORTS),
+        .WIDTH(WIDTH),
+        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
+        .REORDER_DEPTH(REORDER_DEPTH),
+        .FIFO_DEPTH(FIFO_DEPTH)
+    ) dut (
+        .rst(rst),
+        .clk(clk),
+        .rd_en(rd_en),
+        .wr_en(wr_en),
+        .d(d),
+        .q(q),
+        .addr(addr),
+        .stall(stall),
+        .valid(valid),
+        .full(full)
+    );
 
     logic [PORTS-1:0][WIDTH-1:0] gold_q;
     logic [PORTS-1:0]            gold_valid;

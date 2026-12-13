@@ -109,13 +109,14 @@ Requests and responses share a deterministic lockstep schedule driven by `rr_cou
 
 ## 6. Measured Baselines (Living Ledger)
 
-### Functional Benchmarks (`make bench-fc`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `FC_FIFO_DEPTH=32`, `CYCLES=10000`)
+### Functional Benchmarks (`make compare` / `make bench`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `CYCLES=10000`)
 
-| Core | Ports | Sequential (% / drain) | Random (% / drain) | Congested (% / drain) | Segregated (% / drain) |
-| --- | --- | --- | --- | --- | --- |
-| `fully_connected` | 4 | 100.00% / 13 | 97.15% / 70 | 25.30% / 129 | 100.00% / 10 |
-| `fully_connected` | 8 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
-| `fully_connected` | 16 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
+| Core | Ports | FIFO | Sequential (% / drain) | Random (% / drain) | Congested (% / drain) | Segregated (% / drain) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `omega` | 8 | 64 | 100.00% / 28 | 82.59% / 91 | 13.05% / 464 | 13.05% / 461 |
+| `fully_connected` | 4 | 32 | 100.00% / 13 | 97.15% / 70 | 25.30% / 129 | 100.00% / 10 |
+| `fully_connected` | 8 | 32 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
+| `fully_connected` | 16 | 32 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
 
 ### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `FC_FIFO_DEPTH=32`, 250 MHz / 4.000 ns)
 
@@ -128,6 +129,9 @@ Requests and responses share a deterministic lockstep schedule driven by `rr_cou
 
 ## 7. Architecture Change Log
 
+- **Pluggable architecture harness (`archs.mk`, `scripts/compare.py`, `Makefile`, `tb/multi_port_memory_{tb,bench}.sv`, `synth/vivado.tcl`):**
+  - Replaced hardcoded 2-way `` `ifdef USE_FULLY_CONNECTED `` toggles with a single-point `archs.mk` registry and `ARCH=<name>` dispatch across `lint`, `test`, `test-matrix`, `bench`, `synth-yosys`, `synth-vivado`, and `compare`.
+  - Added `make compare` (`scripts/compare.py`) to run benchmarks and Yosys (and optionally Vivado with `WITH_VIVADO=1`) across registered architectures and emit Markdown summary tables plus `build/compare_summary.csv`.
 - **Shallow-buffer distributed RAM (`LUTRAM`) mode (`rtl/std_fifo.sv`, `rtl/reorder_queue.sv`, `rtl/arbiter.sv`, `rtl/cross_bar.sv`, top-levels):**
   - **Motivation:** Vivado 2025.1 inferred BRAM tiles for all `2 * N^2` 32-deep crossbar `std_fifo` lanes and `reorder_queue`s (`208` BRAM tiles at `PORTS=8`).
   - **Implementation:** Added `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`), plumbed as `FIFO_USE_DISTRIBUTED_RAM` and `REORDER_USE_DISTRIBUTED_RAM` while preserving identical cycle-level behavior (`std_fifo_tb` and `reorder_queue_tb` verify both modes in lockstep).

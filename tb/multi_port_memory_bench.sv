@@ -37,47 +37,41 @@ module multi_port_memory_bench;
     logic [PORTS-1:0]                 valid;
     logic [PORTS-1:0]                 full;
 
-`ifdef USE_FULLY_CONNECTED
-    localparam string ARCH_NAME = "fully_connected";
-    fully_connected_multi_port_memory #(
-        .PORTS(PORTS),
-        .WIDTH(WIDTH),
-        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
-        .REORDER_DEPTH(REORDER_DEPTH),
-        .FIFO_DEPTH(FIFO_DEPTH)
-    ) dut (
-        .rst(rst),
-        .clk(clk),
-        .rd_en(rd_en),
-        .wr_en(wr_en),
-        .d(d),
-        .q(q),
-        .addr(addr),
-        .stall('0),
-        .valid(valid),
-        .full(full)
-    );
-`else
-    localparam string ARCH_NAME = "omega";
-    omega_multi_port_memory #(
-        .PORTS(PORTS),
-        .WIDTH(WIDTH),
-        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
-        .REORDER_DEPTH(REORDER_DEPTH),
-        .FIFO_DEPTH(FIFO_DEPTH)
-    ) dut (
-        .rst(rst),
-        .clk(clk),
-        .rd_en(rd_en),
-        .wr_en(wr_en),
-        .d(d),
-        .q(q),
-        .addr(addr),
-        .stall('0),
-        .valid(valid),
-        .full(full)
-    );
+`ifndef DUT_MODULE
+    `ifdef USE_FULLY_CONNECTED
+        `define DUT_MODULE fully_connected_multi_port_memory
+        `define DUT_ARCH   fully_connected
+    `else
+        `define DUT_MODULE omega_multi_port_memory
+        `define DUT_ARCH   omega
+    `endif
 `endif
+`ifndef DUT_ARCH
+    `define DUT_ARCH `DUT_MODULE
+`endif
+`define MPM_STR_INNER(x) `"x`"
+`define MPM_STR(x) `MPM_STR_INNER(x)
+
+    localparam string ARCH_NAME = `MPM_STR(`DUT_ARCH);
+
+    `DUT_MODULE #(
+        .PORTS(PORTS),
+        .WIDTH(WIDTH),
+        .FRAGMENT_DEPTH(FRAGMENT_DEPTH),
+        .REORDER_DEPTH(REORDER_DEPTH),
+        .FIFO_DEPTH(FIFO_DEPTH)
+    ) dut (
+        .rst(rst),
+        .clk(clk),
+        .rd_en(rd_en),
+        .wr_en(wr_en),
+        .d(d),
+        .q(q),
+        .addr(addr),
+        .stall('0),
+        .valid(valid),
+        .full(full)
+    );
 
     logic [PORTS-1:0][WIDTH-1:0] gold_q;
     logic [PORTS-1:0]            gold_valid;
@@ -190,9 +184,10 @@ module multi_port_memory_bench;
         out_lat = drain_cycles;
     endtask
 
-    int  seq_lat, rand_lat, cong_lat, seg_lat;
-    real seq_tp,  rand_tp,  cong_tp,  seg_tp;
-    int  fd;
+    int    seq_lat, rand_lat, cong_lat, seg_lat;
+    real   seq_tp,  rand_tp,  cong_tp,  seg_tp;
+    int    fd;
+    string csv_path;
 
     initial begin
         #100000000;
@@ -244,8 +239,10 @@ module multi_port_memory_bench;
         $display("Segregated    | %13.2f | %0d", seg_tp,  seg_lat);
         $display("---------------------------------------------------------------");
 
-        if (OUT_CSV != "") begin
-            fd = $fopen(OUT_CSV, "w");
+        csv_path = OUT_CSV;
+        void'($value$plusargs("out_csv=%s", csv_path));
+        if (csv_path != "") begin
+            fd = $fopen(csv_path, "w");
             $fwrite(fd, "arch,ports,width,fragment_depth,reorder_depth,fifo_depth,cycles,seq_tp_pct,seq_lat,rand_tp_pct,rand_lat,cong_tp_pct,cong_lat,seg_tp_pct,seg_lat\n");
             $fwrite(fd, "%s,%0d,%0d,%0d,%0d,%0d,%0d,%.2f,%0d,%.2f,%0d,%.2f,%0d,%.2f,%0d\n",
                     ARCH_NAME, PORTS, WIDTH, FRAGMENT_DEPTH, REORDER_DEPTH, FIFO_DEPTH, BENCH_CYCLES,

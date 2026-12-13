@@ -55,6 +55,6 @@ When adding a new RTL module or top-level memory architecture, keep the build an
 
 1. **RTL:** Add synthesizable SystemVerilog under `rtl/` with matching copyright header and `` `timescale 1ns/1ps ``.
 2. **Unit tests:** For any new building block, add a self-checking unit testbench in `tb/unit/<module>_tb.sv` and register it under `unit:` in `Makefile`.
-3. **Top-level integration:** Wire new top-level cores into `tb/multi_port_memory_tb.sv` and `tb/multi_port_memory_bench.sv`, and add corresponding `lint`, `test`, `test-matrix`, `bench`, and `synth-yosys` entries in `Makefile`.
-4. **Synthesis scripts:** Update `synth/yosys.ys` (or `Makefile`'s `synth-yosys` target) and `synth/vivado.tcl` so the new top-level module elaborates and synthesizes out-of-context.
+3. **Architecture registry (`archs.mk`):** Register the new architecture in `archs.mk` (append `<name>` to `ARCHS` and define `ARCH_<name>_TOP`, `ARCH_<name>_SRCS`, and `ARCH_<name>_FIFO_DEPTH`). `Makefile`, `tb/multi_port_memory_tb.sv`, `tb/multi_port_memory_bench.sv`, `scripts/compare.py`, and `synth/vivado.tcl` automatically pick up registered architectures for `lint`, `test`, `test-matrix`, `bench`, `compare`, `synth-yosys`, and `synth-vivado`.
+4. **Standalone Yosys script (optional):** Keep `synth/yosys.ys` working as a standalone reference check; `make synth-yosys` uses `archs.mk` directly.
 5. **Docs:** Update `README.md` (architecture comparison table, repository layout, and any new parameters/commands), record microarchitecture/pipeline details and baseline deltas in `docs/ARCHITECTURE.md`, and update `docs/paper_draft/` for major architectural changes.
