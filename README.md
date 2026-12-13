@@ -99,7 +99,7 @@ make paper
 │   └── yosys.ys                              # Yosys elaboration & assertion check
 ├── docs/                                     # Living architecture notes, diagrams, and draft paper
 │   ├── ARCHITECTURE.md                       # Living microarchitecture, pipeline, and benchmark notes
-│   └── paper_draft/                          # Living LaTeX manuscript draft & TikZ figures (PDF built via make paper, gitignored)
+│   └── paper_draft/                          # Living LaTeX technical report, TikZ figures, and compiled PDF (rebuilt via make paper)
 ├── .github/workflows/ci.yml                  # Automated lint, unit, matrix, and Yosys CI
 └── Makefile
 ```

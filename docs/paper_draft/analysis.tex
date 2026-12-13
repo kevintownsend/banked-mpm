@@ -17,7 +17,7 @@ We present most of our results of different memory configurations in Table \ref{
 \subsection{Varying the number of ports}
 In terms of area, \figurename~\ref{fig:portresources} shows the effect on FPGA logic resources due to varying the number of ports. As expected, the Fully-connected memory consumes resources at a rate of approximately $O(N^2)$. The Omega memory consumes resources at a slower rate of approximately $O(NlogN)$. At 8 ports, the Fully-connected memory consumes 50\% more resources than the Omega memory, and either design is viable on the target device. However, as the number of ports are increased, the Fully-connected memory runs out of resources quicker than the Omega memory. Table \ref{tbl:resources} grays the cells reporting the performance of the Fully-connected memory with 128 and 256 ports, because the Fully-connected memory for these configurations uses more than the available amount of resources on the Virtex-7 V2000T. The Omega memory does not reach this limit until it has more than 256 ports.
 
-In terms of throughput, \figurename~\ref{fig:portthroughput} shows that increasing the number of ports decreases throughput, and Table~\ref{tbl:resources} shows increasing the number of ports increases latency. As expected, throughput decreases a little faster for the Omega memory. In both memories the latency grows almost linearly with the number of ports, because of the round robin contention resolution scheme in both. On average it takes $\frac{N}{2}$ clock cycles to start processing the first memory request.
+In terms of throughput, \figurename~\ref{fig:portthroughput} shows that increasing the number of ports decreases throughput, and Table~\ref{tbl:resources} shows increasing the number of ports increases latency. As expected, throughput decreases a little faster for the Omega memory. In the original non-work-conserving baseline and the Omega memory, latency grows almost linearly with the number of ports because of the fixed cyclic scanning schedule: on average it takes $\frac{N}{2}$ clock cycles to start processing a request on an otherwise idle bank. As shown in Section~\ref{sec:arbiter_eval}, replacing the Fully-connected crossbar arbiter with a work-conserving horizontal round-robin design eliminates this empty-lane scanning penalty.
 
 \subsection{Varying the buffer depth} Increasing the buffer depth, i.e. the reorder queue depth and the linked list FIFO depth, increases the throughput of the memories. \figurename~\ref{fig:reorderthroughput} shows that the throughput increases by around $O(1-(\frac{p-1}{p})^\frac{N}{2})$, where $p$ equals the number of ports and $N$ equals the buffer depth. $1-(\frac{p-1}{p})^\frac{N}{2}$ equals the probability that at least one of the last $\frac{N}{2}$ memory requests requested data on bank0 (or any specific bank). This approximately equals the probability that the next FIFO in the round robin has at least one message.
 
@@ -47,4 +47,59 @@ Increasing the buffer depth increases FPGA utilization. The increase in buffer d
     \caption{The effect of varying the bit-width of the memory on FPGA resource utilization.}
     \label{fig:width}
 \end{figure}
+
+\subsection{Work-Conserving Arbiter and Registered-Flag FIFO Evaluation}
+\label{sec:arbiter_eval}
+
+To quantify the architectural improvements in \texttt{rtl/arbiter.sv} and \texttt{rtl/std\_fifo.sv}, we evaluate \texttt{fully\_connected\_multi\_port\_memory} before and after the changes using \texttt{make bench-fc} (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}, \texttt{FIFO\_DEPTH=32}, 10{,}000 cycles) and Vivado~2025.1 out-of-context synthesis (\texttt{xc7a200tfbg676-2}, 250\,MHz / 4.0\,ns).
+
+\begin{table}[t]
+    \center
+    \caption{Fully-connected throughput (\%) and drain latency (cycles) before vs.\ after the work-conserving arbiter (\texttt{REORDER\_DEPTH=64}, \texttt{FIFO\_DEPTH=32}).}
+    \label{tbl:arbiter_bench}
+    \begin{tabular}{|c|l|c|c|}
+    \hline
+    Ports & Workload & Baseline & Work-Conserving \\
+    \hline
+    \multirow{4}{*}{4}
+      & Sequential & 100.00\% / 15  & 100.00\% / 13 \\
+      & Random     &  95.78\% / 64  & \textbf{97.15\%} / 70 \\
+      & Congested  &  25.23\% / 107 &  25.30\% / 129 \\
+      & Segregated & 100.00\% / 15  & 100.00\% / \textbf{10} \\
+    \hline
+    \multirow{4}{*}{8}
+      & Sequential & 100.00\% / 19  & 100.00\% / 17 \\
+      & Random     &  93.59\% / 79  & \textbf{96.40\%} / \textbf{65} \\
+      & Congested  &  12.77\% / 232 &  12.80\% / 250 \\
+      & Segregated & 100.00\% / 21  & 100.00\% / \textbf{10} \\
+    \hline
+    \multirow{4}{*}{16}
+      & Sequential & 100.00\% / 27  & 100.00\% / 25 \\
+      & Random     &  87.59\% / 70  & \textbf{94.86\%} / 83 \\
+      & Congested  &   6.54\% / 491 &   6.55\% / 488 \\
+      & Segregated & 100.00\% / 40  & 100.00\% / \textbf{10} \\
+    \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[t]
+    \center
+    \caption{Vivado~2025.1 OOC synthesis for \texttt{fully\_connected\_multi\_port\_memory} (\texttt{PORTS=8}, \texttt{xc7a200tfbg676-2}, 250\,MHz).}
+    \label{tbl:arbiter_vivado}
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    Variant & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
+    \hline
+    Baseline (`vertical')     & 6398 & 4178 & 208 & -0.291 & -111.6 / 384 \\
+    WC (comb.\ FIFO flags)    & 6814 & 4258 & 208 & -1.609 & -669.4 / 1040 \\
+    WC + reg.\ FIFO flags     & 7054 & 5026 & 208 & \textbf{-0.153} & \textbf{-8.6 / 63} \\
+    \hline
+    \end{tabular}
+\end{table}
+
+Table~\ref{tbl:arbiter_bench} shows two immediate gains from skipping empty lanes: random-access throughput improves across all port counts (by up to +7.27 percentage points at 16 ports, from 87.59\% to 94.86\%), and segregated-access drain latency drops from $O(N)$ scanning overhead (15, 21, and 40 cycles) to a constant \textbf{10 cycles} independent of port count. Under extreme single-bank congestion at 4 and 8 ports, horizontal round-robin interleaves tail requests fairly across all ports rather than draining one lane completely before rotating, slightly shifting tail drain latency (107 to 129 cycles at 4 ports; 232 to 250 at 8 ports) while improving steady-state fairness.
+
+Table~\ref{tbl:arbiter_vivado} highlights the importance of co-designing FIFO flag logic with the work-conserving arbiter. Adding the combinational priority encoder on top of combinational \texttt{std\_fifo} pointer comparisons (\texttt{r\_end == r\_beg}) degraded worst negative slack (WNS) from $-0.291$\,ns to $-1.609$\,ns. Registering \texttt{std\_fifo} status flags (\texttt{r\_empty}, \texttt{r\_almost\_full}, and \texttt{r\_count}) eliminates those comparator levels and improves WNS to $-0.153$\,ns (cutting failing endpoints from 384 to 63) with no change in BRAM count. Notably, Vivado~2025.1 infers 208 Block RAM tiles (144 RAMB36 and 128 RAMB18) at 8 ports because 32-deep crossbar lane FIFOs map to BRAM primitives; adding a distributed-RAM (LUTRAM) option for shallow crossbar FIFOs and dual-port RAM banking remain attractive area optimizations.
 

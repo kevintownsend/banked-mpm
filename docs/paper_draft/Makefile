@@ -1,4 +1,4 @@
-NAME = A_Scalable_Unsegmented_Multi-port_Memory_for_FPGA-based_Systems
+NAME = A_Banked_Multi-port_Memory
 
 .PHONY: all figures clean distclean
 

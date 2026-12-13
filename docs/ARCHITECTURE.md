@@ -9,7 +9,7 @@ Day-to-day microarchitecture, pipeline, timing, and benchmark notes for `banked-
 | [README.md](../README.md) | User-facing overview, quickstart, interface spec, and roadmap | When adding cores, changing top-level ports/parameters, or completing roadmap items |
 | [AGENTS.md](../AGENTS.md) | Operational rules, EDA/SV subset constraints, invariants, and verification gates | When build/test workflows or toolchain invariants change |
 | [docs/ARCHITECTURE.md](./ARCHITECTURE.md) | Living RTL internals, pipeline latencies, critical paths, and measured baselines | With every microarchitectural or timing/area change |
-| [docs/paper_draft/](./paper_draft) | Living LaTeX technical manuscript & TikZ figures (PDF gitignored; built via `make paper`) | At major architectural milestones or evaluation updates |
+| [docs/paper_draft/](./paper_draft) | Living LaTeX technical manuscript & TikZ figures (PDF rebuilt via `make paper`) | At major architectural milestones or evaluation updates |
 
 > The frozen 2015 publication remains in [`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`](https://github.com/kevintownsend/A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems).
 
