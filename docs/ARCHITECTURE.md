@@ -56,10 +56,11 @@ Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`P
   - **Horizontal round-robin:** Advances `rr_mask` (`~(grant_oh | (grant_oh - 1))`) on every un-stalled pop (`!stall && |req`), preventing any continuously active lane from starving others.
 - **Timing note:** Keep `stall` gating only `pop` (`assign pop = stall ? '0 : grant_oh;`) and the `rr_mask` update enable, rather than folding `stall` ahead of `grant_oh`. That keeps `recv_cross_bar_almost_full -> send_cross_bar` as shallow as possible.
 
-### Registered-Flag `std_fifo` (`rtl/std_fifo.sv`)
+### Registered-Flag & Configurable-RAM `std_fifo` (`rtl/std_fifo.sv`)
 
 - `r_count`, `r_empty`, `r_full`, `r_almost_empty`, and `r_almost_full` are maintained in flip-flops on `push ^ pop` transitions (and `r_beg`/`r_end` are narrowed to `[DEPTH_ADDR_WIDTH-1:0]`).
-- **Why:** Computing `empty = (r_end == r_beg)` and `almost_full = (count > AF_THRESH)` combinationally added 2 LUT6 levels ahead of the work-conserving priority encoder and crossbar stall path, degrading Vivado `PORTS=8` WNS to `-1.609 ns`. Registering the flags preserves exact cycle-by-cycle behavior and BRAM inference while cutting Vivado `PORTS=8` WNS to `-0.153 ns`.
+- **Why registered flags:** Computing `empty = (r_end == r_beg)` and `almost_full = (count > AF_THRESH)` combinationally added 2 LUT6 levels ahead of the work-conserving priority encoder and crossbar stall path, degrading Vivado `PORTS=8` WNS to `-1.609 ns`. Registering the flags preserves exact cycle-by-cycle behavior and BRAM inference while cutting Vivado `PORTS=8` WNS to `-0.153 ns`.
+- **Distributed RAM vs. BRAM (`USE_DISTRIBUTED_RAM`, default `(DEPTH <= 64) ? 1 : 0`):** Shallow crossbar lane FIFOs (`DEPTH <= 64`) default to `(* ram_style = "distributed" *)` with asynchronous read (`ram_rdata = ram[r_end]`) captured into the registered `q` output, keeping exact 1-cycle read latency while avoiding Block RAM consumption on `2 * N^2` shallow lanes. Setting `FIFO_USE_DISTRIBUTED_RAM=0` reverts to synchronous BRAM-inferable storage.
 
 ### Backpressure Skid Margins
 
@@ -68,8 +69,8 @@ Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`P
 
 ### Known Bottlenecks & Next Levers
 
-- **`O(N^2)` BRAM/LUT scaling:** At `PORTS=8`, `FC_FIFO_DEPTH=32`, `WIDTH=64`, Vivado infers `208` Block RAM tiles (`144` RAMB36 + `128` RAMB18) largely from `2 * N^2` `std_fifo`s.
-  - Next levers: True dual-port BRAM banking (`2 x N/2` sub-networks sharing dual-port banks), distributed-RAM (`LUTRAM`) option for shallow crossbar FIFOs, and decoupling `PORTS` from `BANKS`.
+- **`O(N^2)` LUT/FF scaling:** With `FIFO_USE_DISTRIBUTED_RAM=1` and `REORDER_USE_DISTRIBUTED_RAM=1` (defaults for `DEPTH <= 64`), 8-port Vivado synthesis drops from `208` BRAM tiles to **`8` BRAM tiles** (the 8 actual memory banks) at the cost of `7360` LUTRAMs (`LUT as Memory`) and `14818` registers (`q` output registers moved out of BRAM primitives).
+  - Next levers: True dual-port BRAM banking (`2 x N/2` sub-networks sharing dual-port banks) to halve `N^2` crossbar lanes, and decoupling `PORTS` from `BANKS`.
 
 ---
 
@@ -101,7 +102,7 @@ Requests and responses share a deterministic lockstep schedule driven by `rr_cou
 
 ## 5. Shared Primitives
 
-- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array`. Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`.
+- **`rtl/reorder_queue.sv`:** Circular tag buffer (`DEPTH = REORDER_DEPTH`) using a `(ADDR_DEPTH_WIDTH+1)`-bit wrap bit on `index_tag` (`end_ptr`) and `beg_ptr` compared against a 1-bit `occupancy_array`. Resets `occupancy_array` to `1` via `RESET_STATE` sweep while holding `full = 1`. Supports `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`) via `REORDER_USE_DISTRIBUTED_RAM` on both top-level cores.
 - **`rtl/simple_ram.sv`:** Synchronous single-port RAM (`always_ff @(posedge clk)` without reset) for clean BRAM inference across Vivado and Yosys.
 
 ---
@@ -118,14 +119,19 @@ Requests and responses share a deterministic lockstep schedule driven by `rr_cou
 
 ### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, `FC_FIFO_DEPTH=32`, 250 MHz / 4.000 ns)
 
-| Core | Ports | Slice LUTs | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `fully_connected` | 8 | 7054 | 5026 | 1224 / 32 | 208 (144 RAMB36, 128 RAMB18) | -0.153 | -8.647 / 63 |
+| Core | Ports | Variant | Slice LUTs (Logic + LUTRAM) | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `fully_connected` | 8 | `FIFO/REORDER_USE_DISTRIBUTED_RAM=0` (BRAM buffers) | 7054 (7054 + 0) | 5026 | 1224 / 32 | 208 (144 RAMB36, 128 RAMB18) | -0.153 | -8.647 / 63 |
+| `fully_connected` | 8 | `FIFO/REORDER_USE_DISTRIBUTED_RAM=1` (default LUTRAM) | 14540 (7180 + 7360) | 14818 | 1224 / 32 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
 
 ---
 
 ## 7. Architecture Change Log
 
+- **Shallow-buffer distributed RAM (`LUTRAM`) mode (`rtl/std_fifo.sv`, `rtl/reorder_queue.sv`, `rtl/arbiter.sv`, `rtl/cross_bar.sv`, top-levels):**
+  - **Motivation:** Vivado 2025.1 inferred BRAM tiles for all `2 * N^2` 32-deep crossbar `std_fifo` lanes and `reorder_queue`s (`208` BRAM tiles at `PORTS=8`).
+  - **Implementation:** Added `USE_DISTRIBUTED_RAM` (default `(DEPTH <= 64) ? 1 : 0`), plumbed as `FIFO_USE_DISTRIBUTED_RAM` and `REORDER_USE_DISTRIBUTED_RAM` while preserving identical cycle-level behavior (`std_fifo_tb` and `reorder_queue_tb` verify both modes in lockstep).
+  - **Measured impact (`fully_connected`, `PORTS=8`, `xc7a200tfbg676-2`, 250 MHz):** Block RAM tiles dropped from `208` to **`8`** (only the 8 memory banks; **96.2% BRAM reduction**), using `7360` LUTRAMs (`14540` total LUTs) and `14818` registers with unchanged `-0.153 ns` WNS.
 - **Work-conserving horizontal round-robin `arbiter` + registered-flag `std_fifo` (`rtl/arbiter.sv`, `rtl/std_fifo.sv`):**
   - **Motivation:** Original `arbiter.sv` burned 1 cycle per empty lane; replacing it with a combinational masked/unmasked round-robin encoder initially degraded Vivado `PORTS=8` WNS from `-0.291 ns` to `-1.609 ns` due to combinational `empty`/`almost_full` comparators in `std_fifo`. Registering `std_fifo` flags recovered and improved timing beyond baseline.
   - **Measured impact vs. baseline (`fully_connected`, `FC_FIFO_DEPTH=32`, `REORDER_DEPTH=64`):**

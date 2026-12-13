@@ -16,10 +16,11 @@
 `timescale 1ns/1ps
 
 module reorder_queue #(
-    parameter int WIDTH             = 64,
-    parameter int DEPTH             = 64,
-    parameter int D_INDEX_LOCATION  = 0,
-    localparam int ADDR_DEPTH_WIDTH = $clog2(DEPTH)
+    parameter int WIDTH               = 64,
+    parameter int DEPTH               = 64,
+    parameter int D_INDEX_LOCATION    = 0,
+    parameter int USE_DISTRIBUTED_RAM = (DEPTH <= 64) ? 1 : 0,
+    localparam int ADDR_DEPTH_WIDTH   = $clog2(DEPTH)
 ) (
     input  logic                        rst,
     input  logic                        clk,
@@ -45,7 +46,6 @@ module reorder_queue #(
 
     logic [ADDR_DEPTH_WIDTH:0] beg_ptr;
     logic [ADDR_DEPTH_WIDTH:0] end_ptr;
-    logic [WIDTH-1:0]          ram [0:DEPTH-1];
     logic [DEPTH-1:0]          occupancy_array;
     state_t                    state;
 
@@ -64,11 +64,30 @@ module reorder_queue #(
         end
     end
 
-    always_ff @(posedge clk) begin
-        if (wr_en) begin
-            ram[d[D_INDEX_LOCATION +: ADDR_DEPTH_WIDTH]] <= d;
+    if (USE_DISTRIBUTED_RAM != 0) begin : gen_dist_ram
+        (* ram_style = "distributed" *) logic [WIDTH-1:0] ram [0:DEPTH-1];
+        logic [WIDTH-1:0] ram_rdata;
+
+        always_ff @(posedge clk) begin
+            if (wr_en) begin
+                ram[d[D_INDEX_LOCATION +: ADDR_DEPTH_WIDTH]] <= d;
+            end
         end
-        q <= ram[beg_ptr[ADDR_DEPTH_WIDTH-1:0]];
+
+        assign ram_rdata = ram[beg_ptr[ADDR_DEPTH_WIDTH-1:0]];
+
+        always_ff @(posedge clk) begin
+            q <= ram_rdata;
+        end
+    end else begin : gen_auto_ram
+        logic [WIDTH-1:0] ram [0:DEPTH-1];
+
+        always_ff @(posedge clk) begin
+            if (wr_en) begin
+                ram[d[D_INDEX_LOCATION +: ADDR_DEPTH_WIDTH]] <= d;
+            end
+            q <= ram[beg_ptr[ADDR_DEPTH_WIDTH-1:0]];
+        end
     end
 
     initial begin
@@ -76,7 +95,6 @@ module reorder_queue #(
         beg_ptr = '0;
         end_ptr = {{ADDR_DEPTH_WIDTH{1'b0}}, 1'b1};
         valid   = 1'b0;
-        q       = '0;
     end
 
     always_ff @(posedge clk) begin

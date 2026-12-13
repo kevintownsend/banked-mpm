@@ -87,19 +87,20 @@ To quantify the architectural improvements in \texttt{rtl/arbiter.sv} and \textt
     \caption{Vivado~2025.1 OOC synthesis for \texttt{fully\_connected\_multi\_port\_memory} (\texttt{PORTS=8}, \texttt{xc7a200tfbg676-2}, 250\,MHz).}
     \label{tbl:arbiter_vivado}
     \footnotesize
-    \setlength{\tabcolsep}{3pt}
+    \setlength{\tabcolsep}{2pt}
     \begin{tabular}{|l|r|r|r|r|r|}
     \hline
     Variant & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
     \hline
-    Baseline (`vertical')     & 6398 & 4178 & 208 & -0.291 & -111.6 / 384 \\
-    WC (comb.\ FIFO flags)    & 6814 & 4258 & 208 & -1.609 & -669.4 / 1040 \\
-    WC + reg.\ FIFO flags     & 7054 & 5026 & 208 & \textbf{-0.153} & \textbf{-8.6 / 63} \\
+    Baseline (`vertical')     & 6398  & 4178  & 208 & -0.291 & -111.6 / 384 \\
+    WC (comb.\ flags)         & 6814  & 4258  & 208 & -1.609 & -669.4 / 1040 \\
+    WC + reg.\ (BRAM)         & 7054  & 5026  & 208 & \textbf{-0.153} & \textbf{-8.6 / 63} \\
+    WC + reg.\ (LUTRAM)       & 14540 & 14818 & \textbf{8} & \textbf{-0.153} & -10.6 / 105 \\
     \hline
     \end{tabular}
 \end{table}
 
 Table~\ref{tbl:arbiter_bench} shows two immediate gains from skipping empty lanes: random-access throughput improves across all port counts (by up to +7.27 percentage points at 16 ports, from 87.59\% to 94.86\%), and segregated-access drain latency drops from $O(N)$ scanning overhead (15, 21, and 40 cycles) to a constant \textbf{10 cycles} independent of port count. Under extreme single-bank congestion at 4 and 8 ports, horizontal round-robin interleaves tail requests fairly across all ports rather than draining one lane completely before rotating, slightly shifting tail drain latency (107 to 129 cycles at 4 ports; 232 to 250 at 8 ports) while improving steady-state fairness.
 
-Table~\ref{tbl:arbiter_vivado} highlights the importance of co-designing FIFO flag logic with the work-conserving arbiter. Adding the combinational priority encoder on top of combinational \texttt{std\_fifo} pointer comparisons (\texttt{r\_end == r\_beg}) degraded worst negative slack (WNS) from $-0.291$\,ns to $-1.609$\,ns. Registering \texttt{std\_fifo} status flags (\texttt{r\_empty}, \texttt{r\_almost\_full}, and \texttt{r\_count}) eliminates those comparator levels and improves WNS to $-0.153$\,ns (cutting failing endpoints from 384 to 63) with no change in BRAM count. Notably, Vivado~2025.1 infers 208 Block RAM tiles (144 RAMB36 and 128 RAMB18) at 8 ports because 32-deep crossbar lane FIFOs map to BRAM primitives; adding a distributed-RAM (LUTRAM) option for shallow crossbar FIFOs and dual-port RAM banking remain attractive area optimizations.
+Table~\ref{tbl:arbiter_vivado} highlights the importance of co-designing FIFO flag logic and storage inference with the work-conserving arbiter. Adding the combinational priority encoder on top of combinational \texttt{std\_fifo} pointer comparisons (\texttt{r\_end == r\_beg}) degraded worst negative slack (WNS) from $-0.291$\,ns to $-1.609$\,ns. Registering \texttt{std\_fifo} status flags (\texttt{r\_empty}, \texttt{r\_almost\_full}, and \texttt{r\_count}) eliminates those comparator levels and improves WNS to $-0.153$\,ns (cutting failing endpoints from 384 to 63). Moreover, when shallow buffers ($\mathrm{DEPTH} \le 64$) use default automatic/BRAM inference, Vivado~2025.1 consumes 208 Block RAM tiles (144 RAMB36 and 128 RAMB18) at 8 ports; enabling \texttt{USE\_DISTRIBUTED\_RAM} on \texttt{std\_fifo} and \texttt{reorder\_queue} maps those buffers to 7{,}360 distributed LUTRAMs (14{,}540 total LUTs and 14{,}818 registers), cutting Block RAM usage by 96.2\% from 208 tiles down to the \textbf{8 RAMB36} tiles of the memory banks themselves while holding WNS at $-0.153$\,ns.
 

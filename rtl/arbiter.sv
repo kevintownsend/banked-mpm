@@ -16,11 +16,12 @@
 `timescale 1ns/1ps
 
 module arbiter #(
-    parameter int WIDTH                 = 8,
-    parameter int PORTS                 = 8,
-    parameter int FIFO_DEPTH            = 32,
-    parameter int ALMOST_FULL_THRESHOLD = 1,
-    localparam int PORTS_ADDR_WIDTH     = $clog2(PORTS)
+    parameter int WIDTH                    = 8,
+    parameter int PORTS                    = 8,
+    parameter int FIFO_DEPTH               = 32,
+    parameter int ALMOST_FULL_THRESHOLD    = 1,
+    parameter int FIFO_USE_DISTRIBUTED_RAM = (FIFO_DEPTH <= 64) ? 1 : 0,
+    localparam int PORTS_ADDR_WIDTH        = $clog2(PORTS)
 ) (
     input  logic                         rst,
     input  logic                         clk,
@@ -46,7 +47,8 @@ module arbiter #(
             .WIDTH(WIDTH),
             .DEPTH(FIFO_DEPTH),
             .ALMOST_EMPTY_COUNT(1),
-            .ALMOST_FULL_COUNT(ALMOST_FULL_THRESHOLD)
+            .ALMOST_FULL_COUNT(ALMOST_FULL_THRESHOLD),
+            .USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
         ) fifo (
             .rst(rst),
             .clk(clk),

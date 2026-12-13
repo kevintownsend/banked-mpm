@@ -35,10 +35,16 @@ module reorder_queue_tb;
     logic                valid;
     logic                stall;
 
+    logic [TAG_BITS-1:0]     bram_index_tag;
+    logic                    bram_full;
+    logic [WIDTH-1:0]        bram_q;
+    logic                    bram_valid;
+
     reorder_queue #(
         .WIDTH(WIDTH),
         .DEPTH(DEPTH),
-        .D_INDEX_LOCATION(0)
+        .D_INDEX_LOCATION(0),
+        .USE_DISTRIBUTED_RAM(1)
     ) dut (
         .rst(rst),
         .clk(clk),
@@ -52,6 +58,24 @@ module reorder_queue_tb;
         .stall(stall)
     );
 
+    reorder_queue #(
+        .WIDTH(WIDTH),
+        .DEPTH(DEPTH),
+        .D_INDEX_LOCATION(0),
+        .USE_DISTRIBUTED_RAM(0)
+    ) dut_bram (
+        .rst(rst),
+        .clk(clk),
+        .increment(increment),
+        .index_tag(bram_index_tag),
+        .full(bram_full),
+        .wr_en(wr_en),
+        .d(d),
+        .q(bram_q),
+        .valid(bram_valid),
+        .stall(stall)
+    );
+
     initial begin
         clk = 1'b0;
         forever #5 clk = ~clk;
@@ -62,12 +86,22 @@ module reorder_queue_tb;
     int out_idx;
 
     always @(posedge clk) begin
-        if (!rst && valid) begin
-            if (q[TAG_BITS +: PAYLOAD_BITS] !== issued_vals[out_idx]) begin
-                $display("ERROR: out_idx=%0d got=%0h exp=%0h", out_idx, q[TAG_BITS +: PAYLOAD_BITS], issued_vals[out_idx]);
+        if (!rst) begin
+            if ((full !== bram_full) || (index_tag !== bram_index_tag) || (valid !== bram_valid)) begin
+                $display("ERROR: reorder_queue dist vs auto control mismatch");
                 $fatal(1);
             end
-            out_idx++;
+            if (valid) begin
+                if (q !== bram_q) begin
+                    $display("ERROR: reorder_queue dist vs auto data mismatch got=%0h exp=%0h", q, bram_q);
+                    $fatal(1);
+                end
+                if (q[TAG_BITS +: PAYLOAD_BITS] !== issued_vals[out_idx]) begin
+                    $display("ERROR: out_idx=%0d got=%0h exp=%0h", out_idx, q[TAG_BITS +: PAYLOAD_BITS], issued_vals[out_idx]);
+                    $fatal(1);
+                end
+                out_idx++;
+            end
         end
     end
 

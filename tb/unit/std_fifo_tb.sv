@@ -32,11 +32,19 @@ module std_fifo_tb;
     logic                        almost_empty;
     logic                        almost_full;
 
+    logic                        bram_full;
+    logic                        bram_empty;
+    logic [DEPTH_ADDR_WIDTH:0]   bram_count;
+    logic                        bram_almost_empty;
+    logic                        bram_almost_full;
+    logic [WIDTH-1:0]            bram_q;
+
     std_fifo #(
         .WIDTH(WIDTH),
         .DEPTH(DEPTH),
         .ALMOST_EMPTY_COUNT(1),
-        .ALMOST_FULL_COUNT(1)
+        .ALMOST_FULL_COUNT(1),
+        .USE_DISTRIBUTED_RAM(1)
     ) dut (
         .rst(rst),
         .clk(clk),
@@ -50,6 +58,37 @@ module std_fifo_tb;
         .almost_empty(almost_empty),
         .almost_full(almost_full)
     );
+
+    std_fifo #(
+        .WIDTH(WIDTH),
+        .DEPTH(DEPTH),
+        .ALMOST_EMPTY_COUNT(1),
+        .ALMOST_FULL_COUNT(1),
+        .USE_DISTRIBUTED_RAM(0)
+    ) dut_bram (
+        .rst(rst),
+        .clk(clk),
+        .push(push),
+        .pop(pop),
+        .d(d),
+        .q(bram_q),
+        .full(bram_full),
+        .empty(bram_empty),
+        .count(bram_count),
+        .almost_empty(bram_almost_empty),
+        .almost_full(bram_almost_full)
+    );
+
+    always @(negedge clk) begin
+        if (!rst) begin
+            if ((q !== bram_q) || (full !== bram_full) || (empty !== bram_empty) ||
+                (count !== bram_count) || (almost_empty !== bram_almost_empty) ||
+                (almost_full !== bram_almost_full)) begin
+                $display("ERROR: std_fifo dist vs auto RAM mismatch");
+                $fatal(1);
+            end
+        end
+    end
 
     initial begin
         clk = 1'b0;

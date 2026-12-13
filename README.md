@@ -162,7 +162,7 @@ Requests enter `send_cross_bar`, which contains `PORTS` independent `PORTS`-to-1
 
 ## Interface & Integration Guide
 
-Both `omega_multi_port_memory` and `fully_connected_multi_port_memory` share the exact same parameters (except `FIFO_DEPTH` default) and SystemVerilog port interface. New architectures added to this repository should target this same contract (or wrap it) so they plug cleanly into the shared testbench and benchmark suite.
+Both `omega_multi_port_memory` and `fully_connected_multi_port_memory` share the same core parameters (except `FIFO_DEPTH` default and `FIFO_USE_DISTRIBUTED_RAM` on `fully_connected`) and SystemVerilog port interface. New architectures added to this repository should target this same contract (or wrap it) so they plug cleanly into the shared testbench and benchmark suite.
 
 ### Parameters
 
@@ -173,6 +173,8 @@ Both `omega_multi_port_memory` and `fully_connected_multi_port_memory` share the
 | `FRAGMENT_DEPTH` | `512` | Words per single-port RAM bank. **Must be a power of 2 (`>= 2`)**. Total depth is `PORTS * FRAGMENT_DEPTH`. |
 | `REORDER_DEPTH` | `32` | Maximum in-flight read requests per port. **Must be a power of 2 (`>= 4`)**. |
 | `FIFO_DEPTH` | `REORDER_DEPTH` / `32` | Buffer depth per port/lane. **Must be a power of 2**. For `omega_multi_port_memory`, **must satisfy `FIFO_DEPTH > PORTS`** (e.g., `>= 2 * PORTS`). For `fully_connected_multi_port_memory`, must be `>= 8`. |
+| `FIFO_USE_DISTRIBUTED_RAM` | — / `(FIFO_DEPTH <= 64)` | (`fully_connected_multi_port_memory` only) Set to `1` to infer distributed RAM (`LUTRAM`) for crossbar `std_fifo` lanes instead of Block RAM, or `0` to leave inference automatic. |
+| `REORDER_USE_DISTRIBUTED_RAM` | `(REORDER_DEPTH <= 64)` | Set to `1` to infer distributed RAM (`LUTRAM`) for `reorder_queue` storage, or `0` for automatic/BRAM inference. |
 
 Derived local parameters:
 - `DEPTH = FRAGMENT_DEPTH * PORTS`

@@ -16,11 +16,12 @@
 `timescale 1ns/1ps
 
 module std_fifo #(
-    parameter int WIDTH              = 8,
-    parameter int DEPTH              = 32,
-    parameter int ALMOST_EMPTY_COUNT = 1,
-    parameter int ALMOST_FULL_COUNT  = 1,
-    localparam int DEPTH_ADDR_WIDTH  = $clog2(DEPTH)
+    parameter int WIDTH               = 8,
+    parameter int DEPTH               = 32,
+    parameter int ALMOST_EMPTY_COUNT  = 1,
+    parameter int ALMOST_FULL_COUNT   = 1,
+    parameter int USE_DISTRIBUTED_RAM = (DEPTH <= 64) ? 1 : 0,
+    localparam int DEPTH_ADDR_WIDTH   = $clog2(DEPTH)
 ) (
     input  logic                      rst,
     input  logic                      clk,
@@ -50,7 +51,6 @@ module std_fifo #(
     logic                        r_full;
     logic                        r_almost_empty;
     logic                        r_almost_full;
-    logic [WIDTH-1:0]            ram [0:DEPTH-1];
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -61,15 +61,12 @@ module std_fifo #(
             r_full         <= 1'b0;
             r_almost_empty <= (ZERO < AE_THRESH);
             r_almost_full  <= (ZERO > AF_THRESH);
-            q              <= '0;
         end else begin
-            q <= ram[r_end];
             if (pop) begin
                 r_end <= r_end + 1'b1;
             end
             if (push) begin
-                r_beg      <= r_beg + 1'b1;
-                ram[r_beg] <= d;
+                r_beg <= r_beg + 1'b1;
             end
             if (push && !pop) begin
                 r_count        <= r_count + ONE;
@@ -83,6 +80,40 @@ module std_fifo #(
                 r_full         <= 1'b0;
                 r_almost_empty <= r_almost_empty || (r_count == AE_THRESH);
                 r_almost_full  <= r_almost_full  && (r_count != (AF_THRESH + ONE));
+            end
+        end
+    end
+
+    if (USE_DISTRIBUTED_RAM != 0) begin : gen_dist_ram
+        (* ram_style = "distributed" *) logic [WIDTH-1:0] ram [0:DEPTH-1];
+        logic [WIDTH-1:0] ram_rdata;
+
+        always_ff @(posedge clk) begin
+            if (!rst && push) begin
+                ram[r_beg] <= d;
+            end
+        end
+
+        assign ram_rdata = ram[r_end];
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                q <= '0;
+            end else begin
+                q <= ram_rdata;
+            end
+        end
+    end else begin : gen_auto_ram
+        logic [WIDTH-1:0] ram [0:DEPTH-1];
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                q <= '0;
+            end else begin
+                q <= ram[r_end];
+                if (push) begin
+                    ram[r_beg] <= d;
+                end
             end
         end
     end
