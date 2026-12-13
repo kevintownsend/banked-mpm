@@ -104,3 +104,49 @@ Table~\ref{tbl:arbiter_bench} shows two immediate gains from skipping empty lane
 
 Table~\ref{tbl:arbiter_vivado} highlights the importance of co-designing FIFO flag logic and storage inference with the work-conserving arbiter. Adding the combinational priority encoder on top of combinational \texttt{std\_fifo} pointer comparisons (\texttt{r\_end == r\_beg}) degraded worst negative slack (WNS) from $-0.291$\,ns to $-1.609$\,ns. Registering \texttt{std\_fifo} status flags (\texttt{r\_empty}, \texttt{r\_almost\_full}, and \texttt{r\_count}) eliminates those comparator levels and improves WNS to $-0.153$\,ns (cutting failing endpoints from 384 to 63). Moreover, when shallow buffers ($\mathrm{DEPTH} \le 64$) use default automatic/BRAM inference, Vivado~2025.1 consumes 208 Block RAM tiles (144 RAMB36 and 128 RAMB18) at 8 ports; enabling \texttt{USE\_DISTRIBUTED\_RAM} on \texttt{std\_fifo} and \texttt{reorder\_queue} maps those buffers to 7{,}360 distributed LUTRAMs (14{,}540 total LUTs and 14{,}818 registers), cutting Block RAM usage by 96.2\% from 208 tiles down to the \textbf{8 RAMB36} tiles of the memory banks themselves while holding WNS at $-0.153$\,ns.
 
+\subsection{True Dual-Port BRAM Banking Evaluation}
+\label{sec:dp_eval}
+
+Using the pluggable \texttt{make compare} harness, Table~\ref{tbl:dp_bench} and Table~\ref{tbl:dp_vivado} compare all four architectures (\texttt{omega}, \texttt{dp\_omega}, \texttt{fully\_connected}, and \texttt{dp\_fully\_connected}) at 8 and 16 ports (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}, 10{,}000 cycles, \texttt{FIFO\_DEPTH=64} for Omega and \texttt{32} for Fully-connected).
+
+\begin{table*}[t]
+    \center
+    \caption{Four-way Verilator benchmark comparison at 8 and 16 ports (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}).}
+    \label{tbl:dp_bench}
+    \begin{tabular}{|l|c|c|c|c|c|c|}
+    \hline
+    Architecture & Ports & FIFO & Sequential (\% / cyc) & Random (\% / cyc) & Congested (\% / cyc) & Segregated (\% / cyc) \\
+    \hline
+    \texttt{omega}              &  8 & 64 & 100.00\% / 28 & 82.59\% / 91  & 13.05\% / 464 &  13.05\% / 461 \\
+    \texttt{dp\_omega}          &  8 & 64 & 100.00\% / 20 & \textbf{93.31\% / 82} & \textbf{25.59\% / 252} & \textbf{25.59\% / 250} \\
+    \texttt{fully\_connected}   &  8 & 32 & 100.00\% / 17 & 96.40\% / 65  & 12.80\% / 250 & 100.00\% / 10 \\
+    \texttt{dp\_fully\_connected} & 8 & 32 & 100.00\% / \textbf{13} & \textbf{97.47\%} / 69 & \textbf{25.30\% / 129} & 100.00\% / 10 \\
+    \hline
+    \texttt{omega}              & 16 & 64 & 100.00\% / 40 & 67.46\% / 155 &  6.72\% / 788 &   6.72\% / 777 \\
+    \texttt{dp\_omega}          & 16 & 64 & 100.00\% / 28 & \textbf{81.88\% / 92} & \textbf{13.05\% / 464} & \textbf{13.05\% / 460} \\
+    \texttt{fully\_connected}   & 16 & 32 & 100.00\% / 25 & 94.86\% / 83  &  6.55\% / 488 & 100.00\% / 10 \\
+    \texttt{dp\_fully\_connected} & 16 & 32 & 100.00\% / \textbf{17} & \textbf{96.07\% / 65} & \textbf{12.80\% / 250} & 100.00\% / 10 \\
+    \hline
+    \end{tabular}
+\end{table*}
+
+\begin{table}[t]
+    \center
+    \caption{Vivado~2025.1 OOC synthesis comparison across all four architectures (\texttt{PORTS=8}, \texttt{xc7a200tfbg676-2}, 250\,MHz).}
+    \label{tbl:dp_vivado}
+    \footnotesize
+    \setlength{\tabcolsep}{2.5pt}
+    \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    Arch & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
+    \hline
+    \texttt{omega}               &  6436 &  9816 & 20 & -1.243 & -277.6 / 736 \\
+    \texttt{dp\_omega}           &  5248 &  7484 & 20 & -1.242 & -276.9 / 712 \\
+    \texttt{fully\_connected}    & 14540 & 14818 &  8 & -0.153 &  -10.6 / 105 \\
+    \texttt{dp\_fully\_connected}&  8030 &  8979 &  8 & \textbf{+0.385} & \textbf{0.0 / 0} \\
+    \hline
+    \end{tabular}
+\end{table}
+
+As predicted in Section~\ref{sec:dualportbank}, an $N$-port dual-port-banked core achieves the throughput and drain latency of an $(N/2)$-port single-port core while requiring roughly half the interconnect logic. At 8 ports, \texttt{dp\_fully\_connected} cuts total LUTs by 44.8\% (14{,}540 to 8{,}030) and registers by 39.4\% (14{,}818 to 8{,}979), keeps Block RAMs at 8 \texttt{RAMB36E1} tiles, doubles congested throughput (12.80\% to 25.30\%), and improves 250\,MHz Vivado WNS from $-0.153$\,ns to \textbf{$+0.385$\,ns} (zero failing endpoints). Likewise, \texttt{dp\_omega} reduces 8-port LUTs by 18.5\% and registers by 23.8\%, raises 8-port random throughput from 82.59\% to 93.31\% (and 16-port random from 67.46\% to 81.88\%), and doubles segregated and congested throughput at both port counts.
+

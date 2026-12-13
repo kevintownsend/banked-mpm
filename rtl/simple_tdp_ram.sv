@@ -31,13 +31,18 @@ module simple_tdp_ram #(
     output logic [WIDTH-1:0]      q_b
 );
 
+    /* verilator lint_off MULTIDRIVEN */
     logic [WIDTH-1:0] ram [0:DEPTH-1];
+    /* verilator lint_on MULTIDRIVEN */
 
-    always_ff @(posedge clk) begin
+    always @(posedge clk) begin
         if (wr_en_a) begin
             ram[addr_a] <= d_a;
         end
         q_a <= ram[addr_a];
+    end
+
+    always @(posedge clk) begin
         if (wr_en_b) begin
             ram[addr_b] <= d_b;
         end

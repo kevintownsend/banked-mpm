@@ -21,16 +21,16 @@ Designing a banked multi-port memory from scratch is easy to get subtly wrong (p
 
 ## Baseline Architectures
 
-Both cores share an identical top-level SystemVerilog interface with 2D packed port arrays, expose a flat unsegmented address space via low-bit bank interleaving, buffer requests to resolve bank contention, and reorder read responses per port so reads return strictly in issue order.
+All four registered cores share an identical top-level SystemVerilog interface with 2D packed port arrays, expose a flat unsegmented address space via low-bit bank interleaving, buffer requests to resolve bank contention, and reorder read responses per port so reads return strictly in issue order.
 
-| Property | Omega Multi-port Memory (`omega_multi_port_memory`) | Fully-connected Multi-port Memory (`fully_connected_multi_port_memory`) |
-| --- | --- | --- |
-| **Buffering** | `N` per-port `linked_list_fifo` blocks (`N` colors) | `N^2` `std_fifo` lanes inside two `cross_bar` networks |
-| **Routing Network** | Two pipelined `omega_network_ff` networks (`log2(N)` switch stages) | Two `cross_bar` networks (`N` independent `N:1` round-robin `arbiter`s) |
-| **Resource Scaling** | `~O(N log N)` LUTs/FFs | `~O(N^2)` LUTs/FFs |
-| **Max Ports (2015 Virtex-7 V2000T baseline)** | 256 ports | 64 ports |
-| **Segregated Access Throughput** | `~1/N` (periodic Omega schedule) | `~100%` (independent arbiters) |
-| **Recommended Use** | `>= 16` ports or area-constrained designs | `< 16` ports or lowest-latency / uneven traffic |
+| Property | `omega` | `dp_omega` | `fully_connected` | `dp_fully_connected` |
+| --- | --- | --- | --- | --- |
+| **Memory Banks** | `N` single-port RAMs | `N/2` true dual-port RAMs (`2x` depth) | `N` single-port RAMs | `N/2` true dual-port RAMs (`2x` depth) |
+| **Buffering** | `N` `linked_list_fifo` (`N` colors) | `N` `linked_list_fifo` (`N/2` colors) | `2 × N^2` `std_fifo` lanes | `2 × (N/2)^2` `std_fifo` lanes (`N^2/2`) |
+| **Routing Network** | `log2(N)`-stage Omega networks | Two `(N/2)`-port `log2(N)-1`-stage Omega networks | `N`-port crossbars (work-conserving RR) | Two `(N/2)`-port crossbars (work-conserving RR) |
+| **Segregated Throughput** | `~1/N` | `~2/N` | `~100%` | `~100%` |
+| **8-Port Vivado LUTs / BRAM / WNS** | `6436` / `20` / `-1.243 ns` | `5248` / `20` / `-1.242 ns` | `14540` / `8` / `-0.153 ns` | `8030` / `8` / `+0.385 ns` |
+| **Recommended Use** | Very high port counts (`>= 32`) | Area-constrained (`>= 16` ports) | `N = 2` (DP requires `>= 4`) | `< 16` ports (best area, throughput, and Fmax) |
 
 ---
 
@@ -86,7 +86,11 @@ make paper
 .
 ├── rtl/                                      # Self-contained synthesizable SystemVerilog cores & primitives
 │   ├── omega_multi_port_memory.sv            # Omega-network multi-port memory top-level
+│   ├── dp_omega_multi_port_memory.sv         # Dual-port-banked Omega multi-port memory top-level
+│   ├── dp_omega_half.sv                      # (PORTS/2)-port Omega sub-memory for dp_omega
 │   ├── fully_connected_multi_port_memory.sv  # Crossbar-based multi-port memory top-level
+│   ├── dp_fully_connected_multi_port_memory.sv # Dual-port-banked Crossbar multi-port memory top-level
+│   ├── dp_fully_connected_half.sv            # (PORTS/2)-port Crossbar sub-memory for dp_fully_connected
 │   ├── linked_list_fifo.sv                   # Shared-RAM multi-color FIFO (with synchronous reset FSM)
 │   ├── omega_network_ff.sv                   # Pipelined Omega multistage interconnect network
 │   ├── basic_switch_ff.sv                    # 2-cycle pipelined 2x2 Banyan switch
@@ -94,7 +98,8 @@ make paper
 │   ├── arbiter.sv                            # N-to-1 work-conserving round-robin arbiter with per-lane std_fifo
 │   ├── std_fifo.sv                           # Synchronous circular FIFO
 │   ├── reorder_queue.sv                      # Per-port read-response reordering buffer
-│   └── simple_ram.sv                         # Synchronous single-port block RAM model
+│   ├── simple_ram.sv                         # Synchronous single-port block RAM model
+│   └── simple_tdp_ram.sv                     # Synchronous true dual-port block RAM model
 ├── tb/
 │   ├── multi_port_memory_tb.sv               # Self-checking functional test suite (both cores)
 │   ├── multi_port_memory_bench.sv            # Benchmark suite (throughput & drain latency)
@@ -255,7 +260,7 @@ omega_multi_port_memory #(
 Because this repo is meant to evolve beyond the original paper—and serve as a starting point for custom and AI-assisted designs—the following areas are natural next steps for contributions and experimentation:
 
 - **Harness & AI-assisted workflow**: SVA protocol assertions and formal checks (`sby`) on core primitives and top-level port contracts.
-- **Baseline microarchitecture upgrades**: True dual-port BRAM banking (`2 × N/2` sub-networks sharing dual-port banks), decoupling `PORTS` from `BANKS` (over-banking and non-power-of-2 port counts), and configurable bank-address hashing to avoid power-of-2 stride hotspots.
+- **Baseline microarchitecture upgrades**: Decoupling `PORTS` from `BANKS` (over-banking and non-power-of-2 port counts), and configurable bank-address hashing to avoid power-of-2 stride hotspots.
 - **Integration & usability**: Byte write-enables (`wstrb`), optional out-of-order response mode (bypassing `reorder_queue` when callers track their own tags), and thin standard-interface wrappers (`valid`/`ready` and AXI4).
 - **New topologies & capabilities**: Demand-driven/adaptive multistage routing (Omega/Clos/Benes) to overcome the `1/N` segregated-access limit, timestamp/age-ordered cross-port coherence, and in-bank read-modify-write atomics.
 
