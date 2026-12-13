@@ -22,7 +22,8 @@ module dp_omega_half #(
     parameter int BANK_ADDR_WIDTH             = 10,
     parameter int REORDER_DEPTH               = 32,
     parameter int FIFO_DEPTH                  = 32,
-    parameter int REORDER_USE_DISTRIBUTED_RAM = 1
+    parameter int REORDER_USE_DISTRIBUTED_RAM = 1,
+    parameter int BANK_OUTPUT_REG             = 1
 ) (
     input  logic                                     r_rst,
     input  logic                                     clk,
@@ -47,7 +48,8 @@ module dp_omega_half #(
     localparam int RESP_DATA_WIDTH       = WIDTH + REORDER_BITS;
     localparam int COUNTER_LL_STAGES     = 1;
     localparam int SEND_MIN_STAGES       = 2;
-    localparam int PIPE_DEPTH            = COUNTER_LL_STAGES + SEND_MIN_STAGES + 2 +
+    localparam int BANK_LATENCY          = 1 + ((BANK_OUTPUT_REG != 0) ? 1 : 0);
+    localparam int PIPE_DEPTH            = COUNTER_LL_STAGES + SEND_MIN_STAGES + 1 + BANK_LATENCY +
                                            2 * HALF_PORTS_ADDR_WIDTH + 2 * (HALF_PORTS_ADDR_WIDTH - 1);
 
     typedef struct packed {
@@ -158,7 +160,8 @@ module dp_omega_half #(
             .GEN_COUNTERS(0),
             .GEN_EMPTY_CHECK(1),
             .GEN_OVERFLOW_PROTECTION(0),
-            .GEN_UNDERFLOW_PROTECTION(0)
+            .GEN_UNDERFLOW_PROTECTION(0),
+            .PREFETCH_POP_HEAD(1)
         ) lf (
             .rst(r_rst),
             .clk(clk),
@@ -273,11 +276,13 @@ module dp_omega_half #(
         .control(request_min_control)
     );
 
-    logic [HALF_PORTS-1:0]     send_min_stage_write;
-    logic [REQ_DATA_WIDTH-1:0] send_min_stage_data       [0:HALF_PORTS-1];
-    logic [WIDTH-1:0]          recv_memory_stage_data    [0:HALF_PORTS-1];
-    logic [HALF_PORTS-1:0]     recv_memory_stage_valid;
-    logic [REORDER_BITS-1:0]   recv_memory_stage_reorder [0:HALF_PORTS-1];
+    logic [HALF_PORTS-1:0]                       send_min_stage_write;
+    logic [REQ_DATA_WIDTH-1:0]                   send_min_stage_data       [0:HALF_PORTS-1];
+    logic [WIDTH-1:0]                            recv_memory_stage_data    [0:HALF_PORTS-1];
+    logic [HALF_PORTS-1:0]                       recv_memory_valid_pipe    [0:BANK_LATENCY-1];
+    logic [HALF_PORTS-1:0][REORDER_BITS-1:0]     recv_memory_reorder_pipe  [0:BANK_LATENCY-1];
+    logic [HALF_PORTS-1:0]                       recv_memory_stage_valid;
+    logic [HALF_PORTS-1:0][REORDER_BITS-1:0]     recv_memory_stage_reorder;
 
     for (genvar g = 0; g < HALF_PORTS; g++) begin : connect_bank_port
         req_pkt_t min_pkt;
@@ -292,17 +297,24 @@ module dp_omega_half #(
 
     always_ff @(posedge clk) begin
         if (r_rst) begin
-            recv_memory_stage_valid <= '0;
-            for (int i = 0; i < HALF_PORTS; i++) begin
-                recv_memory_stage_reorder[i] <= '0;
+            for (int s = 0; s < BANK_LATENCY; s++) begin
+                recv_memory_valid_pipe[s]   <= '0;
+                recv_memory_reorder_pipe[s] <= '0;
             end
         end else begin
-            recv_memory_stage_valid <= request_min_valid & ~send_min_stage_write;
+            recv_memory_valid_pipe[0] <= request_min_valid & ~send_min_stage_write;
             for (int i = 0; i < HALF_PORTS; i++) begin
-                recv_memory_stage_reorder[i] <= send_min_stage_data[i][REORDER_BITS-1:0];
+                recv_memory_reorder_pipe[0][i] <= send_min_stage_data[i][REORDER_BITS-1:0];
+            end
+            for (int s = 0; s < BANK_LATENCY - 1; s++) begin
+                recv_memory_valid_pipe[s+1]   <= recv_memory_valid_pipe[s];
+                recv_memory_reorder_pipe[s+1] <= recv_memory_reorder_pipe[s];
             end
         end
     end
+
+    assign recv_memory_stage_valid   = recv_memory_valid_pipe[BANK_LATENCY-1];
+    assign recv_memory_stage_reorder = recv_memory_reorder_pipe[BANK_LATENCY-1];
 
     // -------------------------------------------------------------------------
     // Response Omega Network (Shared TDP Banks -> Sub-ports)
@@ -323,7 +335,7 @@ module dp_omega_half #(
     always_comb begin
         for (int i = 0; i < HALF_PORTS_ADDR_WIDTH; i++) begin
             recv_min_control[HALF_PORTS_ADDR_WIDTH-1-i] =
-                counter_pipeline[COUNTER_LL_STAGES + SEND_MIN_STAGES + 2 + 2*HALF_PORTS_ADDR_WIDTH + 2*i][HALF_PORTS_ADDR_WIDTH-1-i];
+                counter_pipeline[COUNTER_LL_STAGES + SEND_MIN_STAGES + 1 + BANK_LATENCY + 2*HALF_PORTS_ADDR_WIDTH + 2*i][HALF_PORTS_ADDR_WIDTH-1-i];
         end
     end
 

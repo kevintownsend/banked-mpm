@@ -29,10 +29,13 @@ module simple_tdp_ram_tb;
     logic [WIDTH-1:0]      d_b;
     logic [ADDR_WIDTH-1:0] addr_b;
     logic [WIDTH-1:0]      q_b;
+    logic [WIDTH-1:0]      q_a_reg;
+    logic [WIDTH-1:0]      q_b_reg;
 
     simple_tdp_ram #(
         .WIDTH(WIDTH),
-        .DEPTH(DEPTH)
+        .DEPTH(DEPTH),
+        .OUTPUT_REG(0)
     ) dut (
         .clk(clk),
         .wr_en_a(wr_en_a),
@@ -43,6 +46,22 @@ module simple_tdp_ram_tb;
         .d_b(d_b),
         .addr_b(addr_b),
         .q_b(q_b)
+    );
+
+    simple_tdp_ram #(
+        .WIDTH(WIDTH),
+        .DEPTH(DEPTH),
+        .OUTPUT_REG(1)
+    ) dut_reg (
+        .clk(clk),
+        .wr_en_a(wr_en_a),
+        .d_a(d_a),
+        .addr_a(addr_a),
+        .q_a(q_a_reg),
+        .wr_en_b(wr_en_b),
+        .d_b(d_b),
+        .addr_b(addr_b),
+        .q_b(q_b_reg)
     );
 
     initial begin
@@ -116,8 +135,35 @@ module simple_tdp_ram_tb;
             $display("ERROR: port B read-after-write mismatch got=%0h exp=%0h", q_b, 32'hDEAD_BEEF);
             $fatal(1);
         end
+        // OUTPUT_REG=1 lags by 1 extra clock cycle
+        if (q_b_reg !== 32'hB000_0001) begin
+            $display("ERROR: dut_reg port B pipelined mismatch got=%0h exp=%0h", q_b_reg, 32'hB000_0001);
+            $fatal(1);
+        end
+        @(negedge clk);
+        if (q_b_reg !== 32'hDEAD_BEEF) begin
+            $display("ERROR: dut_reg port B delayed RAW mismatch got=%0h exp=%0h", q_b_reg, 32'hDEAD_BEEF);
+            $fatal(1);
+        end
 
-        $display("PASS: simple_tdp_ram_tb (%0d words verified)", DEPTH);
+        // 4. Verify OUTPUT_REG=1 cross-port read pipeline latency
+        addr_a = ADDR_WIDTH'(1);
+        addr_b = ADDR_WIDTH'(2);
+        @(negedge clk);
+        addr_a = ADDR_WIDTH'(5);
+        addr_b = ADDR_WIDTH'(4);
+        @(negedge clk);
+        if ((q_a_reg !== 32'hB000_0000) || (q_b_reg !== 32'hA000_0001)) begin
+            $display("ERROR: dut_reg pipeline alignment mismatch qa=%0h qb=%0h", q_a_reg, q_b_reg);
+            $fatal(1);
+        end
+        @(negedge clk);
+        if ((q_a_reg !== 32'hB000_0002) || (q_b_reg !== 32'hA000_0002)) begin
+            $display("ERROR: dut_reg pipeline step 2 mismatch qa=%0h qb=%0h", q_a_reg, q_b_reg);
+            $fatal(1);
+        end
+
+        $display("PASS: simple_tdp_ram_tb (%0d words verified, OUTPUT_REG=0/1)", DEPTH);
         $finish;
     end
 

@@ -62,7 +62,7 @@ unit: $(BUILD_DIR)
 	$(call run_unit,cross_bar_tb,rtl/std_fifo.sv rtl/arbiter.sv rtl/cross_bar.sv,)
 	$(call run_unit,reorder_queue_tb,rtl/reorder_queue.sv,)
 	$(call run_unit,omega_network_ff_tb,rtl/basic_switch_ff.sv rtl/omega_network_ff.sv,)
-	$(call run_unit,linked_list_fifo_tb,rtl/linked_list_fifo.sv,-Wno-UNOPTFLAT)
+	$(call run_unit,linked_list_fifo_tb,rtl/linked_list_fifo.sv,)
 
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)

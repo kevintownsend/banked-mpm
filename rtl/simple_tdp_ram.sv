@@ -18,6 +18,7 @@
 module simple_tdp_ram #(
     parameter int WIDTH       = 64,
     parameter int DEPTH       = 1024,
+    parameter int OUTPUT_REG  = 0,
     localparam int ADDR_WIDTH = $clog2(DEPTH)
 ) (
     input  logic                  clk,
@@ -34,19 +35,32 @@ module simple_tdp_ram #(
     /* verilator lint_off MULTIDRIVEN */
     logic [WIDTH-1:0] ram [0:DEPTH-1];
     /* verilator lint_on MULTIDRIVEN */
+    logic [WIDTH-1:0] ram_q_a;
+    logic [WIDTH-1:0] ram_q_b;
 
     always @(posedge clk) begin
         if (wr_en_a) begin
             ram[addr_a] <= d_a;
         end
-        q_a <= ram[addr_a];
+        ram_q_a <= ram[addr_a];
     end
 
     always @(posedge clk) begin
         if (wr_en_b) begin
             ram[addr_b] <= d_b;
         end
-        q_b <= ram[addr_b];
+        ram_q_b <= ram[addr_b];
+    end
+
+    if (OUTPUT_REG != 0) begin : gen_output_reg
+        // Resetless output registers allow Vivado to pack DOA_REG/DOB_REG inside TDP BRAM
+        always_ff @(posedge clk) begin
+            q_a <= ram_q_a;
+            q_b <= ram_q_b;
+        end
+    end else begin : gen_no_output_reg
+        assign q_a = ram_q_a;
+        assign q_b = ram_q_b;
     end
 
 endmodule
