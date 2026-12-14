@@ -1,7 +1,7 @@
 
 If a multi-port memory only requires a small amount of memory space, one can synthesize the multi-port memory using only FPGA logic resources, as seen in \cite{f-scratch:jones}. Otherwise, soft multi-port memories utilize the dual-port RAM blocks available on most FPGAs. A review of the research literature illustrates the four design strategies using dual-port RAM blocks: {\em multi-pumping}, {\em replication}, {\em LVT/XOR}, and {\em banking}.
 
-{\em Multi-pumping}, seen in \cite{f-scratch:manjikian,f-scratch:canis,f-scratch:yantir}, gains ports by using an internal clock and an external clock, with a clock speed of a constant multiple slower than the internal clock. This way the RAM block can process the requests of multiple ports. This approach limits the number of ports, as each added port decreases the maximum clock frequency (As seen in \figurename~\ref{fig:compfreq}).
+{\em Multi-pumping}, seen in \cite{f-scratch:manjikian,f-scratch:canis,f-scratch:yantir}, gains ports by using an internal clock and an external clock, with a clock speed of a constant multiple slower than the internal clock. This way the RAM block can process the requests of multiple ports. This approach limits the number of ports, as each added port decreases the maximum external clock frequency.
 
 {\em Replication}, seen in \cite{f-scratch:fort,f-scratch:mousali,f-scratch:yiannacouras}, gains read-only ports by connecting the write ports of multiple RAM blocks together. This approach does not sacrifice clock speed or FPGA logic resources. However, each extra RAM block just provides one read-only port. Also, increasing the RAM blocks does not expand the storage space of the memory, since the data is explicitly replicated among the blocks.
 
@@ -30,9 +30,5 @@ These approaches have the advantage of low latency and working at relatively hig
 
 {\em Banking}, seen in \cite{f-scratch:moscola,f-scratch:saghir,f-scratch:saghir2}, gains ports by adding RAM blocks to expand the memory. This is also the approach in this paper. This approach allows the memory to gain a full port and increase the memory space. However, multiple ports can not access the same RAM block (and therefore the unique memory space it holds) at the same time. Also, some type of network must route signals between the ports and the banks. These previous banking approaches do not buffer requests and therefore restrict the access of each port to a fraction of the memory space, explicitly segmenting each bank. By comparison, the work presented in this paper buffers and reorders messages, allowing unsegmented access to memory.
 
-\begin{figure}
-    \input{fig/compare_frequencies.tex}
-    \caption{Max frequency for XOR, multi-pumped and banked memory designs as the number of ports is varied. We used the results of our Omega memory in Table \ref{tbl:resources} for the banked memory.}
-    \label{fig:compfreq}
-\end{figure}
+
 

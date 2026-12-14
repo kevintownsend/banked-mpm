@@ -1,152 +1,115 @@
 \begin{figure}[t]
     \center
-    \input{fig/portresources.tex}
-    \caption{The effect of varying the number of ports on FPGA resource utilization (area) on the small resource memories. The Fully-connected memory grows by approximately $N^2$ and the Omega memory grows almost linearly.}
-    \label{fig:portresources}
-\end{figure}
-
-\begin{figure}[t]
-    \center
     \input{fig/portthroughput.tex}
-    \caption{The effect of varying the number of ports on throughput of the random memory access benchmark on the small resource memories.}
+    \caption{Random-access throughput across 4 to 32 ports for all four architectures (\texttt{WIDTH=64}, \texttt{REORDER\_DEPTH=64}, Omega \texttt{FIFO\_DEPTH=64}, Fully-connected \texttt{FIFO\_DEPTH=32}).}
     \label{fig:portthroughput}
 \end{figure}
-
-
-We present most of our results of different memory configurations in Table \ref{tbl:resources}. We also use graphs in \figurename~\ref{fig:portresources}, \ref{fig:portthroughput}, \ref{fig:reorderthroughput}, and \ref{fig:width}. From a quick analysis of the results we can confirm several expected outcomes. The Omega memory uses fewer FPGA resources than the Fully-connected memory, particularly for memories with more ports. The Fully-connected memory achieves better throughput particularly for the segregated benchmark. We further analyze the effect of varying the number of ports, the depth of the buffering structures, and the bit width of the data.
-\subsection{Varying the number of ports}
-In terms of area, \figurename~\ref{fig:portresources} shows the effect on FPGA logic resources due to varying the number of ports. As expected, the Fully-connected memory consumes resources at a rate of approximately $O(N^2)$. The Omega memory consumes resources at a slower rate of approximately $O(NlogN)$. At 8 ports, the Fully-connected memory consumes 50\% more resources than the Omega memory, and either design is viable on the target device. However, as the number of ports are increased, the Fully-connected memory runs out of resources quicker than the Omega memory. Table \ref{tbl:resources} grays the cells reporting the performance of the Fully-connected memory with 128 and 256 ports, because the Fully-connected memory for these configurations uses more than the available amount of resources on the Virtex-7 V2000T. The Omega memory does not reach this limit until it has more than 256 ports.
-
-In terms of throughput, \figurename~\ref{fig:portthroughput} shows that increasing the number of ports decreases throughput, and Table~\ref{tbl:resources} shows increasing the number of ports increases latency. As expected, throughput decreases a little faster for the Omega memory. In the original non-work-conserving baseline and the Omega memory, latency grows almost linearly with the number of ports because of the fixed cyclic scanning schedule: on average it takes $\frac{N}{2}$ clock cycles to start processing a request on an otherwise idle bank. As shown in Section~\ref{sec:arbiter_eval}, replacing the Fully-connected crossbar arbiter with a work-conserving horizontal round-robin design eliminates this empty-lane scanning penalty.
-
-\subsection{Varying the buffer depth} Increasing the buffer depth, i.e. the reorder queue depth and the linked list FIFO depth, increases the throughput of the memories. \figurename~\ref{fig:reorderthroughput} shows that the throughput increases by around $O(1-(\frac{p-1}{p})^\frac{N}{2})$, where $p$ equals the number of ports and $N$ equals the buffer depth. $1-(\frac{p-1}{p})^\frac{N}{2}$ equals the probability that at least one of the last $\frac{N}{2}$ memory requests requested data on bank0 (or any specific bank). This approximately equals the probability that the next FIFO in the round robin has at least one message.
-
-
-
 
 \begin{figure}[t]
     \center
     \input{fig/reorderthroughput.tex}
-    \caption{The effect of varying the depth of the linked list FIFOs and reorder queues on throughput of the random memory access benchmark (using 8-port memories).}
+    \caption{Effect of varying \texttt{REORDER\_DEPTH} and Omega linked-list \texttt{FIFO\_DEPTH} across 16--128 on 8-port random-access throughput (Fully-connected crossbar lane \texttt{FIFO\_DEPTH} remains fixed at 32).}
     \label{fig:reorderthroughput}
 \end{figure}
 
-The buffer depth imposes a hard limit on the number of ports the Omega memory has. The Omega memory must have a buffer depth larger than the number of ports, because of the empty slots required in the linked list FIFOs. Table \ref{tbl:resources} grays out the cells reporting the performance of the small resource Omega multi-port memory, which have 64, 128, or 256 ports, because the linked list FIFOs have a depth of 64.
-
-The Fully-connected memory does not share this restriction, however, an interesting anomaly occurs in the same situation. Table~\ref{tbl:resources} shows that the sequential throughput of the small resource Fully-connected memory with 64 ports equals 50\%. In this case, the messages wait 64 clock cycles to pass through the first interconnect network and then another 64 clock cycles to pass through the second. This happens because messages keep arriving at the FIFO the arbiter had just finished processing, similar to arriving at a bus stop just as the bus leaves. Since the reorder queue only allows 64 in flight messages, the 128 clock cycle latency only allows for 50\% throughput. The problem disappears when the reorder queue is of size 128 or greater.
-
-Increasing the buffer depth increases the latency. The buffers fill up over time as they attempt to prevent the memory from stalling. Full buffers means latency increases by the depth of the buffer. So in benchmarks with contention, the latency increases linearly with the buffer depth.
-
-Increasing the buffer depth increases FPGA utilization. The increase in buffer depth affects the Omega memory more since the Fully-connected memory does not have linked list FIFOs. If we use RAM blocks for buffers, any depth less than 512 results in using approximately the same number of resources. Consequently in this configuration we only implement FIFO depths of 64 and 512. Unsurprisingly, if buffers consist entirely of distributed RAMs (LUT resources), FPGA utilization increases linearly with the buffer depth.
-
-\subsection{Varying the data bit width} Data width only effects resource utilization. As Fig.~\ref{fig:width} shows, FPGA utilization scales linearly with the data bit width. However, bit width does effect throughput when measuring by bytes per second instead of by percentage. The bytes per second measurement equals $PERCENT\_THROUGHPUT \times PORT\_COUNT \times BIT\_WIDTH \times CLOCK\_FREQUENCY$. For example, the throughput on the random benchmark of the Omega memory with 256 ports is 172 GB/s.
-
-\begin{figure}[t]
-    \center
-    \input{fig/width.tex}
-    \caption{The effect of varying the bit-width of the memory on FPGA resource utilization.}
-    \label{fig:width}
-\end{figure}
-
-\subsection{Work-Conserving Arbiter and Registered-Flag FIFO Evaluation}
-\label{sec:arbiter_eval}
-
-To quantify the architectural improvements in \texttt{rtl/arbiter.sv} and \texttt{rtl/std\_fifo.sv}, we evaluate \texttt{fully\_connected\_multi\_port\_memory} before and after the changes using \texttt{make bench-fc} (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}, \texttt{FIFO\_DEPTH=32}, 10{,}000 cycles) and Vivado~2025.1 out-of-context synthesis (\texttt{xc7a200tfbg676-2}, 250\,MHz / 4.0\,ns).
-
-\begin{table}[t]
-    \center
-    \caption{Fully-connected throughput (\%) and drain latency (cycles) before vs.\ after the work-conserving arbiter (\texttt{REORDER\_DEPTH=64}, \texttt{FIFO\_DEPTH=32}).}
-    \label{tbl:arbiter_bench}
-    \begin{tabular}{|c|l|c|c|}
-    \hline
-    Ports & Workload & Baseline & Work-Conserving \\
-    \hline
-    \multirow{4}{*}{4}
-      & Sequential & 100.00\% / 15  & 100.00\% / 13 \\
-      & Random     &  95.78\% / 64  & \textbf{97.15\%} / 70 \\
-      & Congested  &  25.23\% / 107 &  25.30\% / 129 \\
-      & Segregated & 100.00\% / 15  & 100.00\% / \textbf{10} \\
-    \hline
-    \multirow{4}{*}{8}
-      & Sequential & 100.00\% / 19  & 100.00\% / 17 \\
-      & Random     &  93.59\% / 79  & \textbf{96.40\%} / \textbf{65} \\
-      & Congested  &  12.77\% / 232 &  12.80\% / 250 \\
-      & Segregated & 100.00\% / 21  & 100.00\% / \textbf{10} \\
-    \hline
-    \multirow{4}{*}{16}
-      & Sequential & 100.00\% / 27  & 100.00\% / 25 \\
-      & Random     &  87.59\% / 70  & \textbf{94.86\%} / 83 \\
-      & Congested  &   6.54\% / 491 &   6.55\% / 488 \\
-      & Segregated & 100.00\% / 40  & 100.00\% / \textbf{10} \\
-    \hline
-    \end{tabular}
-\end{table}
-
-\begin{table}[t]
-    \center
-    \caption{Vivado~2025.1 OOC synthesis for \texttt{fully\_connected\_multi\_port\_memory} (\texttt{PORTS=8}, \texttt{xc7a200tfbg676-2}, 250\,MHz).}
-    \label{tbl:arbiter_vivado}
-    \footnotesize
-    \setlength{\tabcolsep}{2pt}
-    \begin{tabular}{|l|r|r|r|r|r|}
-    \hline
-    Variant & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
-    \hline
-    Baseline (`vertical')     & 6398  & 4178  & 208 & -0.291 & -111.6 / 384 \\
-    WC (comb.\ flags)         & 6814  & 4258  & 208 & -1.609 & -669.4 / 1040 \\
-    WC + reg.\ (BRAM)         & 7054  & 5026  & 208 & \textbf{-0.153} & \textbf{-8.6 / 63} \\
-    WC + reg.\ (LUTRAM)       & 14540 & 14818 & \textbf{8} & \textbf{-0.153} & -10.6 / 105 \\
-    \hline
-    \end{tabular}
-\end{table}
-
-Table~\ref{tbl:arbiter_bench} shows two immediate gains from skipping empty lanes: random-access throughput improves across all port counts (by up to +7.27 percentage points at 16 ports, from 87.59\% to 94.86\%), and segregated-access drain latency drops from $O(N)$ scanning overhead (15, 21, and 40 cycles) to a constant \textbf{10 cycles} independent of port count. Under extreme single-bank congestion at 4 and 8 ports, horizontal round-robin interleaves tail requests fairly across all ports rather than draining one lane completely before rotating, slightly shifting tail drain latency (107 to 129 cycles at 4 ports; 232 to 250 at 8 ports) while improving steady-state fairness.
-
-Table~\ref{tbl:arbiter_vivado} highlights the importance of co-designing FIFO flag logic and storage inference with the work-conserving arbiter. Adding the combinational priority encoder on top of combinational \texttt{std\_fifo} pointer comparisons (\texttt{r\_end == r\_beg}) degraded worst negative slack (WNS) from $-0.291$\,ns to $-1.609$\,ns. Registering \texttt{std\_fifo} status flags (\texttt{r\_empty}, \texttt{r\_almost\_full}, and \texttt{r\_count}) eliminates those comparator levels and improves WNS to $-0.153$\,ns (cutting failing endpoints from 384 to 63). Moreover, when shallow buffers ($\mathrm{DEPTH} \le 64$) use default automatic/BRAM inference, Vivado~2025.1 consumes 208 Block RAM tiles (144 RAMB36 and 128 RAMB18) at 8 ports; enabling \texttt{USE\_DISTRIBUTED\_RAM} on \texttt{std\_fifo} and \texttt{reorder\_queue} maps those buffers to 7{,}360 distributed LUTRAMs (14{,}540 total LUTs and 14{,}818 registers), cutting Block RAM usage by 96.2\% from 208 tiles down to the \textbf{8 RAMB36} tiles of the memory banks themselves while holding WNS at $-0.153$\,ns.
-
-\subsection{True Dual-Port BRAM Banking Evaluation}
-\label{sec:dp_eval}
-
-Using the pluggable \texttt{make compare} harness, Table~\ref{tbl:dp_bench} and Table~\ref{tbl:dp_vivado} compare all four architectures (\texttt{omega}, \texttt{dp\_omega}, \texttt{fully\_connected}, and \texttt{dp\_fully\_connected}) at 8 and 16 ports (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}, 10{,}000 cycles, \texttt{FIFO\_DEPTH=64} for Omega and \texttt{32} for Fully-connected).
-
 \begin{table*}[t]
     \center
-    \caption{Four-way Verilator benchmark comparison at 8 and 16 ports (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}).}
-    \label{tbl:dp_bench}
+    \caption{Four-way Verilator benchmark comparison across 4 to 32 ports (\texttt{WIDTH=64}, \texttt{FRAGMENT\_DEPTH=512}, \texttt{REORDER\_DEPTH=64}, 10{,}000 cycles).}
+    \label{tbl:bench}
     \begin{tabular}{|l|c|c|c|c|c|c|}
     \hline
     Architecture & Ports & FIFO & Sequential (\% / cyc) & Random (\% / cyc) & Congested (\% / cyc) & Segregated (\% / cyc) \\
     \hline
-    \texttt{omega}              &  8 & 64 & 100.00\% / 29 & 82.77\% / 92  & 13.05\% / 465 &  13.05\% / 459 \\
-    \texttt{dp\_omega}          &  8 & 64 & 100.00\% / 21 & \textbf{93.05\% / 81} & \textbf{25.59\% / 253} & \textbf{25.58\% / 250} \\
-    \texttt{fully\_connected}   &  8 & 32 & 100.00\% / 20 & 96.29\% / 68  & 12.80\% / 251 & 100.00\% / 13 \\
-    \texttt{dp\_fully\_connected} & 8 & 32 & 100.00\% / \textbf{16} & \textbf{97.63\% / 72} & \textbf{25.29\% / 129} & 100.00\% / 13 \\
+    \texttt{omega}               &  4 & 64 & 100.00\% / 21 & 93.06\% / 71  & 25.59\% / 253 &  25.59\% / 252 \\
+    \texttt{dp\_omega}           &  4 & 64 & 100.00\% / 15 & \textbf{98.28\% / 70} & \textbf{50.57\% / 128} & \textbf{50.57\% / 128} \\
+    \texttt{fully\_connected}    &  4 & 32 & 100.00\% / 16 & 96.90\% / 64  & 25.29\% / 129 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected}&  4 & 32 & 100.00\% / \textbf{14} & \textbf{99.25\% / 65} & \textbf{50.27\% / 68} & 100.00\% / \textbf{13} \\
     \hline
-    \texttt{omega}              & 16 & 64 & 100.00\% / 41 & 67.43\% / 142 &  6.72\% / 789 &   6.73\% / 789 \\
-    \texttt{dp\_omega}          & 16 & 64 & 100.00\% / 29 & \textbf{82.00\% / 105} & \textbf{13.05\% / 465} & \textbf{13.05\% / 462} \\
-    \texttt{fully\_connected}   & 16 & 32 & 100.00\% / 28 & 94.65\% / 70  &  6.54\% / 473 & 100.00\% / 13 \\
-    \texttt{dp\_fully\_connected} & 16 & 32 & 100.00\% / \textbf{20} & \textbf{95.75\% / 75} & \textbf{12.80\% / 251} & 100.00\% / 13 \\
+    \texttt{omega}               &  8 & 64 & 100.00\% / 29 & 82.77\% / 92  & 13.05\% / 465 &  13.05\% / 459 \\
+    \texttt{dp\_omega}           &  8 & 64 & 100.00\% / 21 & \textbf{93.05\% / 81} & \textbf{25.59\% / 253} & \textbf{25.58\% / 250} \\
+    \texttt{fully\_connected}    &  8 & 32 & 100.00\% / 20 & 96.29\% / 68  & 12.80\% / 251 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected}&  8 & 32 & 100.00\% / \textbf{16} & \textbf{97.63\% / 72} & \textbf{25.29\% / 129} & 100.00\% / \textbf{13} \\
+    \hline
+    \texttt{omega}               & 16 & 64 & 100.00\% / 41 & 67.43\% / 142 &  6.72\% / 789 &   6.73\% / 789 \\
+    \texttt{dp\_omega}           & 16 & 64 & 100.00\% / 29 & \textbf{82.00\% / 105} & \textbf{13.05\% / 465} & \textbf{13.05\% / 462} \\
+    \texttt{fully\_connected}    & 16 & 32 & 100.00\% / 28 & 94.65\% / 70  &  6.54\% / 473 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected}& 16 & 32 & 100.00\% / \textbf{20} & \textbf{95.75\% / 75} & \textbf{12.80\% / 251} & 100.00\% / \textbf{13} \\
+    \hline
+    \texttt{omega}               & 32 & 64 & 100.00\% / 61 & 51.08\% / 174 &  3.44\% / 1049 &  3.44\% / 1038 \\
+    \texttt{dp\_omega}           & 32 & 64 & 100.00\% / 41 & \textbf{67.07\% / 162} & \textbf{6.72\% / 789} & \textbf{6.73\% / 785} \\
+    \texttt{fully\_connected}    & 32 & 32 & 100.00\% / 44 & 93.81\% / 80  &  3.42\% / 965 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected}& 32 & 32 & 100.00\% / \textbf{28} & \textbf{94.60\% / 84} & \textbf{6.54\% / 473} & 100.00\% / \textbf{13} \\
     \hline
     \end{tabular}
 \end{table*}
 
+Table~\ref{tbl:bench} summarizes Verilator throughput and drain latency across all four architectures from 4 to 32 ports, while \figurename~\ref{fig:portthroughput} and \figurename~\ref{fig:reorderthroughput} isolate port scaling and buffer-depth sensitivity under uniform random traffic.
+
+\subsection{Port Scaling and Dual-Port Banking}
+\label{sec:port_scaling}
+
+Across all four port counts, sequential traffic achieves a full 100.00\% throughput without stalls, with drain latency reflecting pipeline depth: dual-port banking halves the number of network ports per sub-network, reducing sequential drain latency from 21/29/41/61 cycles in \texttt{omega} to 15/21/29/41 cycles in \texttt{dp\_omega}, and from 16/20/28/44 cycles in \texttt{fully\_connected} to 14/16/20/28 cycles in \texttt{dp\_fully\_connected}.
+
+Under segregated traffic, the work-conserving horizontal round-robin arbiter (\texttt{rtl/arbiter.sv}) skips idle lane FIFOs directly, allowing both \texttt{fully\_connected} and \texttt{dp\_fully\_connected} to sustain \textbf{100.00\%} throughput at a constant \textbf{13-cycle} drain latency from 4 up to 32 ports. By contrast, Omega's fixed cyclic XOR control schedule limits segregated throughput to $1/N$ per single-port bank (25.59\% at 4p down to 3.44\% at 32p). Partitioning into dual-port sub-networks doubles both congested and segregated bank service rates: \texttt{dp\_omega} reaches 50.57\%, 25.58\%, 13.05\%, and 6.73\% at 4, 8, 16, and 32 ports, while \texttt{dp\_fully\_connected} doubles congested throughput relative to \texttt{fully\_connected} (50.27\%, 25.29\%, 12.80\%, and 6.54\%).
+
+Under uniform random access (\figurename~\ref{fig:portthroughput}), the Fully-connected architectures retain high saturation even at 32 ports (93.81\% for \texttt{fully\_connected} and 94.60\% for \texttt{dp\_fully\_connected}). Omega experiences steeper scaling degradation (93.06\% at 4p to 51.08\% at 32p) because requests must wait up to $N$ cycles for their destination color slot, and dual-port banking shifts every metric of an $N$-port \texttt{dp\_omega} core cleanly to match an $(N/2)$-port single-port \texttt{omega} core (98.28\% at 4p, 93.05\% at 8p, 82.00\% at 16p, and 67.07\% at 32p).
+
+\subsection{Buffer Depth Sensitivity}
+\label{sec:depth_scaling}
+
+Increasing \texttt{REORDER\_DEPTH} (and Omega linked-list \texttt{FIFO\_DEPTH}) allows more in-flight requests to absorb random bank collisions before stalling upstream ports (\figurename~\ref{fig:reorderthroughput}). Sweeping depth across $\{16, 32, 64, 128\}$ at 8 ports raises random throughput from 47.20\% to 91.17\% in \texttt{omega}, 63.72\% to 97.05\% in \texttt{dp\_omega}, 80.51\% to 98.24\% in \texttt{fully\_connected}, and 84.13\% to 98.60\% in \texttt{dp\_fully\_connected} (with crossbar lane \texttt{FIFO\_DEPTH=32} fixed for Fully-connected cores). Conversely, deeper buffers allow larger queues to accumulate during hotspot bursts, increasing congested drain latency roughly linearly with queue depth (e.g., from 61 to 507 cycles in \texttt{dp\_omega} across depth 16 to 128).
+
+Omega linked-list FIFOs impose an elaboration constraint that \texttt{FIFO\_DEPTH} must strictly exceed the sub-network port count ($> N$ in \texttt{omega}, $> N/2$ in \texttt{dp\_omega}) so one empty sentinel slot remains reserved per color; scaling single-port \texttt{omega} to 32 ports therefore requires $\mathrm{FIFO\_DEPTH} \ge 64$. Meanwhile, aggregate read bandwidth scales directly with port count, bit width, and achieved frequency ($\mathrm{Throughput} \times \mathrm{PORTS} \times \mathrm{WIDTH} \times F_{\max}$): at 8 ports $\times$ 64 bits and $\sim$335--337\,MHz on Artix-7, \texttt{dp\_omega} and \texttt{dp\_fully\_connected} sustain $\sim$160--168\,GB/s under uniform random traffic and over 171\,GB/s peak under sequential/segregated traffic.
+
+\subsection{FPGA Synthesis, Timing Closure, and Evolution}
+\label{sec:synth_eval}
+
+\begin{table*}[t]
+    \center
+    \caption{Yosys elaboration and Xilinx Vivado~2025.1 OOC synthesis comparison at 4 and 8 ports (\texttt{xc7a200tfbg676-2}, 250\,MHz / 4.000\,ns).}
+    \label{tbl:vivado}
+    \footnotesize
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{|l|c|r|r|r|r|r|r|r|r|}
+    \hline
+    Architecture & Ports & Yosys Cells & Yosys Mems & Vivado LUTs (Logic+LUTRAM) & Regs & BRAM & WNS (ns) & Est.\ $F_{\max}$ (MHz) \\
+    \hline
+    \texttt{omega}               & 4 & 1365 & 32 & 2242 (1766+476) & 3557 & 10 & +1.011 & 335 \\
+    \texttt{dp\_omega}           & 4 & 1337 & 30 & \textbf{1648} (1172+476) & \textbf{2366} & 10 & +1.013 & 335 \\
+    \texttt{fully\_connected}    & 4 & 2215 & 44 & 3651 (1659+1992) & 4322 &  4 & +1.030 & 337 \\
+    \texttt{dp\_fully\_connected}& 4 & 1261 & 26 & 2096 (936+1160) & 2822 &  \textbf{4} & \textbf{+1.433} & \textbf{390} \\
+    \hline
+    \texttt{omega}               & 8 & 2825 & 64 & 5690 (4740+950) & 9489 & 20 & +0.990 & 332 \\
+    \texttt{dp\_omega}           & 8 & 2729 & 60 & \textbf{4496} (3544+952) & \textbf{7156} & 20 & +1.011 & 335 \\
+    \texttt{fully\_connected}    & 8 & 7783 & 168 & 13523 (6147+7376) & 14666 &  8 & +0.594 & 294 \\
+    \texttt{dp\_fully\_connected}& 8 & 4429 & 84 & 7277 (3293+3984) & 8690 &  \textbf{8} & \textbf{+1.030} & \textbf{337} \\
+    \hline
+    \end{tabular}
+\end{table*}
+
+Table~\ref{tbl:vivado} reports Yosys structural metrics alongside Vivado~2025.1 Artix-7 implementation results (zero failing endpoints in every configuration). Crossbar lane FIFOs make \texttt{fully\_connected} grow quadratically in LUTs and registers ($O(N^2)$), nearly quadrupling from 4 to 8 ports (3{,}651 to 13{,}523 LUTs) while Yosys cell counts expand further to 29{,}639 at 16 ports. True dual-port banking halves crossbar buffering, cutting 8-port \texttt{dp\_fully\_connected} LUTs by 46.2\% (13{,}523 to 7{,}277) and registers by 40.7\% (14{,}666 to 8{,}690) while using only 8 \texttt{RAMB36E1} tiles and improving estimated $F_{\max}$ from 294\,MHz to 337\,MHz (and 390\,MHz at 4 ports). Meanwhile, \texttt{omega} and \texttt{dp\_omega} scale cleanly at $O(N \log N)$ (13{,}193 and 11{,}977 Yosys cells even at 32 ports vs.\ 59{,}277 for 32-port \texttt{dp\_fully\_connected}), with \texttt{dp\_omega} requiring 21.0\% fewer LUTs (4{,}496 vs.\ 5{,}690) and 24.6\% fewer registers than \texttt{omega} at 8 ports and reaching 335\,MHz.
+
 \begin{table}[t]
     \center
-    \caption{Vivado~2025.1 OOC synthesis comparison across all four architectures (\texttt{PORTS=8}, \texttt{xc7a200tfbg676-2}, 250\,MHz).}
-    \label{tbl:dp_vivado}
+    \caption{Measured 8-port Artix-7 (\texttt{xc7a200tfbg676-2}, 250\,MHz) timing and BRAM evolution across \texttt{banked-mpm} revisions.}
+    \label{tbl:evolution}
     \footnotesize
-    \setlength{\tabcolsep}{2.5pt}
+    \setlength{\tabcolsep}{2.2pt}
     \begin{tabular}{|l|r|r|r|r|r|}
     \hline
-    Arch & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
+    Revision Checkpoint & LUTs & Regs & BRAM & WNS (ns) & $F_{\max}$ \\
     \hline
-    \texttt{omega}               &  5690 &  9489 & 20 & +0.990 & 0.0 / 0 \\
-    \texttt{dp\_omega}           &  4496 &  7156 & 20 & +1.011 & 0.0 / 0 \\
-    \texttt{fully\_connected}    & 13523 & 14666 &  8 & +0.594 & 0.0 / 0 \\
-    \texttt{dp\_fully\_connected}&  7277 &  8690 &  8 & \textbf{+1.030} & \textbf{0.0 / 0} \\
+    FC (vertical RR, BRAM bufs)      &  6398 &  4178 & 208 & $-0.291$ & 233 \\
+    FC (WC RR + dist.\ RAM)          & 14540 & 14818 &   8 & $-0.153$ & 241 \\
+    FC (final pipelined)             & 13523 & 14666 &   8 & $+0.594$ & 294 \\
+    DP-FC (final pipelined)          &  7277 &  8690 &   8 & $\mathbf{+1.030}$ & \textbf{337} \\
+    \hline
+    Omega (initial baseline)         &  6436 &  9816 &  20 & $-1.243$ & 191 \\
+    Omega (final pipelined)          &  5690 &  9489 &  20 & $+0.990$ & 332 \\
+    DP-Omega (initial)               &  5248 &  7484 &  20 & $-1.242$ & 191 \\
+    DP-Omega (final pipelined)       &  4496 &  7156 &  20 & $+1.011$ & 335 \\
     \hline
     \end{tabular}
 \end{table}
 
-As predicted in Section~\ref{sec:dualportbank}, an $N$-port dual-port-banked core achieves the throughput and drain latency of an $(N/2)$-port single-port core while requiring roughly half the interconnect logic. At 8 ports, \texttt{dp\_fully\_connected} cuts total LUTs by 46.2\% (13{,}523 to 7{,}277) and registers by 40.7\% (14{,}666 to 8{,}690), keeps Block RAMs at 8 \texttt{RAMB36E1} tiles, and doubles congested throughput (12.80\% to 25.29\%). Together with the pipelined arbiter grant (\texttt{r\_pop\_oh}), registered \texttt{cross\_bar} \texttt{almost\_full}, distributed \texttt{reorder\_queue} occupancy bit-array, and absorbed bank BRAM output registers (\texttt{BANK\_OUTPUT\_REG=1}), \texttt{fully\_connected} improves 250\,MHz Vivado WNS from $-0.153$\,ns to $+0.594$\,ns ($\sim$294\,MHz) and \texttt{dp\_fully\_connected} reaches \textbf{$+1.030$\,ns} ($\sim$337\,MHz) with zero failing endpoints. Likewise, \texttt{dp\_omega} reduces 8-port LUTs by 21.0\% and registers by 24.6\% relative to \texttt{omega}, raises 8-port random throughput from 82.77\% to 93.05\% (and 16-port random from 67.43\% to 82.00\%), and doubles segregated and congested throughput at both port counts while achieving $+1.011$\,ns WNS ($\sim$335\,MHz).
-
+Table~\ref{tbl:evolution} summarizes the cumulative impact of the repository's microarchitectural upgrades at 8 ports. Mapping shallow FIFOs and reorder queues to distributed LUTRAM cuts \texttt{fully\_connected} Block RAMs by 96.2\% (208 to 8 tiles). Co-designing registered \texttt{std\_fifo} flags, pipelined arbiter grants (\texttt{r\_pop\_oh}), registered crossbar \texttt{almost\_full} thresholds, distributed \texttt{reorder\_queue} occupancy bit-arrays, linked-list head-pointer prefetching (\texttt{linked\_list\_fifo}), two-cycle registered Omega stages (\texttt{basic\_switch\_ff}), and absorbed bank BRAM output registers (\texttt{BANK\_OUTPUT\_REG=1}) turns negative 250\,MHz slack into positive slack across all four cores---boosting \texttt{omega} and \texttt{dp\_omega} by over $+140$\,MHz (from 191\,MHz to 332--335\,MHz) and \texttt{dp\_fully\_connected} to 337\,MHz.
