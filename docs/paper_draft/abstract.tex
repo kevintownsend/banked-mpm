@@ -1,14 +1,25 @@
 On-chip multi-port memory cores are crucial primitives for
-many modern high performance reconfigurable architectures and 
-multi-core systems. Previous approaches for scaling memory 
-cores come at the cost of operating frequency, communication 
-overhead, and logic resources without increasing the storage 
-capacity of the memory. In this technical report, we present two approaches 
-for designing multi-port memory cores that are suitable for 
-reconfigurable accelerators with substantial on-chip memory or 
-complex communication. Our design approaches tackle these 
-challenges by banking RAM blocks and utilizing interconnect 
-networks which allows scaling without sacrificing logic 
-resources. With banking, memory congestion is unavoidable and we evaluate our multi-port memory cores under 
-different memory access patterns to gain insights about different 
-design trade-offs. This living technical report tracks the open-source IEEE~1800 SystemVerilog \texttt{banked-mpm} implementation---including a work-conserving horizontal round-robin crossbar arbiter and registered-flag FIFO updates---alongside the original Xilinx Virtex-7 scaling study up to 256 memory ports. Experimental results demonstrate high-throughput memories with resource usage that scales with the number of ports.
+many modern high-performance reconfigurable architectures and
+multi-core systems. Previous approaches for scaling multi-port
+memories come at the cost of operating frequency, communication
+overhead, or excessive Block RAM replication without increasing
+total addressable storage. In this living technical report, we
+present the open-source IEEE~1800 SystemVerilog
+\texttt{banked-mpm} family of multi-port memory cores---spanning
+two base routing topologies (\emph{Fully-connected} and
+\emph{Omega}) and their true dual-port Block RAM counterparts
+(\emph{DP Fully-connected} and \emph{DP Omega}). Our designs
+partition memory across banked RAM blocks, enforce strict
+per-port read ordering via distributed-RAM reorder queues, and
+use pipelined interconnect buffering with work-conserving
+crossbar arbitration to resolve bank contention without stalling
+idle lanes. Because banking introduces workload-dependent
+congestion, we evaluate all four architectures using Verilator
+cycle-accurate benchmarks (\emph{sequential}, \emph{random},
+\emph{congested}, and \emph{segregated} workloads across 4 to 32
+ports), Yosys SystemVerilog elaboration, and Xilinx Vivado~2025.1
+out-of-context synthesis targeting an Artix-7 FPGA. Measured
+results demonstrate 94--99\% random-access throughput, zero
+failing timing paths above 294--390\,MHz across 4- and 8-port
+configurations, and linear or $O(N \log N)$ resource scaling
+with port count.

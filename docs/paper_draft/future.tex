@@ -1,28 +1,10 @@
+With work-conserving crossbar arbitration, timing-closed pipelining, and true dual-port BRAM banking now integrated and verified across all four \texttt{banked-mpm} cores, remaining open directions for future architectural extensions include:
 
-In terms of planned future work, we are currently considering four main ideas: more aggressive pipelining, better contention resolution, memory coherence, and use of dual-port RAM blocks.
+\subsection{Adaptive Routing and Bank Balancing}
+While the work-conserving horizontal round-robin arbiter eliminates empty-lane stalls in the Fully-connected crossbars, the Omega cores still rely on a static cyclic XOR schedule that caps segregated and congested throughput at $1/N$ ($2/N$ with dual-port banking). Demand-driven or age-weighted Omega, Clos, or Benes scheduling that prioritizes the fullest linked-list colors---together with configurable bank-address hashing or over-banking (decoupling bank count from port count)---could alleviate power-of-2 stride hotspots.
 
-\subsection{Improvements in pipelining }
-Currently most of our design configurations achieve an estimated clock frequency between 200Mhz and 300Mhz. The Virtex 7 V2000T (with -2 speed grade) has a maximum achievable frequency of approximately 500Mhz. Going through the design and pipelining the critical paths should increase the maximum frequency by 100Mhz.
+\subsection{Optional Cross-Port Coherence and Write Acknowledgements}
+Cross-port variable latency allows concurrent write and read requests from different ports to reach a shared bank out of issue order. For callers requiring strict cross-port memory ordering, optional timestamp-based arbiter ordering (using pipelined binary comparison trees in Fully-connected crossbars) or per-port write-completion acknowledgements could provide opt-in coherence without penalizing throughput-oriented configurations.
 
-\subsection{Better contention resolution}
-\label{sec:futurecontrol}
-In the original 2015 Fully-connected baseline, the arbiters processed FIFOs in a non-work-conserving vertical round-robin scheme where empty FIFOs consumed one clock cycle. Skipping empty FIFOs with a horizontal round-robin scheme~\cite{f-scratch:weber} has now been implemented in \texttt{rtl/arbiter.sv} (Section~\ref{sec:architecture} and Section~\ref{sec:arbiter_eval}), eliminating idle cycles and lane starvation.
-
-Remaining contention-resolution opportunities center on the Omega memory, where the fixed periodic XOR schedule limits segregated throughput to $1/N$ (e.g., demand-driven or adaptive Omega/Clos/Benes routing that prioritizes the fullest FIFO queues), as well as decoupling bank count from port count (over-banking) and supporting configurable bank-address hashing to avoid power-of-2 stride hotspots.
-
-    \begin{figure*}
-        \center
-        \input{fig/dual_port_ram_banking.tex}
-        \caption{A banked multi-port memory using single port RAM blocks can be modified to use dual port RAM blocks by replicating the design and sharing RAM blocks.}
-        \label{fig:drambanking}
-    \end{figure*}
-\subsection{Memory Coherence}
-\label{sec:memorycoherence}
-Memory coherence is an issue with these memories because of the variable latency. For example, if port 0 sends a write request to address 42 and takes 5 clock cycles to reach the appropriate bank and port 1 sends a read request for address 42 and takes 3 clock cycles to reach the bank then the read request will retrieve old data.
-
-The Fully-connected memory can be made memory coherent by making arbiters give priority to requests sent first. This would require memory requests to be timestamped. The timestamp would need enough bits to cover the largest latency difference between two active requests. The $N-1$ compares to determine the earliest request probably need more than one clock cycle to complete, so a min-heap binary tree hardware structure can be used to pipeline the arbiter. However, this does not work in the Omega memory because of the more restrictive hardware structures used.
-
-\subsection{Use of dual-port RAM blocks}
-\label{sec:dualportbank}
-
-In either version (Fully-connected or Omega), designing an $N$-port memory as two $\frac{N}{2}$-port memories with banks connected by dual-port RAM blocks, instead of using single-port RAM blocks, achieves superior results (\figurename~\ref{fig:drambanking}). This architecture has now been implemented in \texttt{dp\_fully\_connected\_multi\_port\_memory} and \texttt{dp\_omega\_multi\_port\_memory} (Section~\ref{sec:dp_arch}). As confirmed in Section~\ref{sec:dp_eval} (Tables~\ref{tbl:dp_bench} and~\ref{tbl:dp_vivado}), dual-port banking gives an $N$-port memory the throughput and drain latency of an $\frac{N}{2}$-port core while cutting 8-port Fully-connected LUTs by 46.2\% (to 7{,}277), registers by 40.7\% (to 8{,}690), and achieving $+1.030$\,ns slack ($\sim$337\,MHz) at 250\,MHz with 8 \texttt{RAMB36E1} tiles, while \texttt{dp\_omega} reaches $+1.011$\,ns slack ($\sim$335\,MHz) in 4{,}496 LUTs.
+\subsection{Out-of-Order and Protocol-Adapted Interfaces}
+Supporting an opt-in out-of-order response mode (bypassing per-port reorder queues when downstream clients track transaction tags natively) would reduce drain latency and LUTRAM usage further. Lightweight burst-framing, AXI4/AXI-Stream adapters, and asynchronous clock-domain crossing (CDC) wrappers are additional integration targets on top of the core 2D packed-array interface.
