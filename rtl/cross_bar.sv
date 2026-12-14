@@ -23,6 +23,7 @@ module cross_bar #(
     parameter int OUT_PORT_ADDR_LSB        = 0,
     parameter int ALMOST_FULL_THRESHOLD    = 1,
     parameter int FIFO_USE_DISTRIBUTED_RAM = (FIFO_DEPTH <= 64) ? 1 : 0,
+    parameter int REGISTER_ALMOST_FULL     = 1,
     localparam int OUT_PORTS_ADDR_WIDTH    = $clog2(OUT_PORTS)
 ) (
     input  logic                            rst,
@@ -39,6 +40,7 @@ module cross_bar #(
     logic [IN_PORTS-1:0] wr_en_internal       [0:OUT_PORTS-1];
     logic [IN_PORTS-1:0] full_internal        [0:OUT_PORTS-1];
     logic [IN_PORTS-1:0] almost_full_internal [0:OUT_PORTS-1];
+    logic [IN_PORTS-1:0] almost_full_comb;
 
     for (genvar out_lane = 0; out_lane < OUT_PORTS; out_lane++) begin : gen_arbiter
         arbiter #(
@@ -73,13 +75,29 @@ module cross_bar #(
 
     always_comb begin
         for (int j = 0; j < IN_PORTS; j++) begin
-            full[j]        = 1'b0;
-            almost_full[j] = 1'b0;
+            full[j]             = 1'b0;
+            almost_full_comb[j] = 1'b0;
             for (int i = 0; i < OUT_PORTS; i++) begin
-                full[j]        = full[j]        | full_internal[i][j];
-                almost_full[j] = almost_full[j] | almost_full_internal[i][j];
+                full[j]             = full[j]             | full_internal[i][j];
+                almost_full_comb[j] = almost_full_comb[j] | almost_full_internal[i][j];
             end
         end
+    end
+
+    if (REGISTER_ALMOST_FULL != 0) begin : gen_reg_almost_full
+        logic [IN_PORTS-1:0] r_almost_full;
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                r_almost_full <= '0;
+            end else begin
+                r_almost_full <= almost_full_comb;
+            end
+        end
+
+        assign almost_full = r_almost_full;
+    end else begin : gen_comb_almost_full
+        assign almost_full = almost_full_comb;
     end
 
 endmodule

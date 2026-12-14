@@ -40,37 +40,35 @@ For a non-contended read on port `p`:
 1. **Input registration (`send_reorder_*`, 1 cycle):** Captures `rd_en`/`wr_en`, splits `addr`, packs `{index_tag, src_port}` on reads, and increments `reorder_queue` (`end_ptr`) on the incoming `rd_en`.
 2. **Request crossbar (`send_cross_bar`, `cross_bar` + `arbiter`):**
    - `N` output-side `arbiter` instances (one per bank), each containing `N` per-source `std_fifo` lanes (`N^2` FIFOs total).
-   - `std_fifo` + `arbiter` pipeline is 2 cycles from `pop` to `valid`/`q` (`fifo_q` read -> `q` register + `r_valid` -> `r_valid2`).
-3. **Bank RAM & metadata align (`scratch_memory_fragment` + `recv_memory_*`, 1+1 cycles):**
-   - `simple_ram` produces read data on the next clock; `recv_memory_valid` and `recv_memory_meta` (`{tag, src_port}`) register in parallel to stay aligned with `recv_memory_data`.
-4. **Response crossbar (`recv_cross_bar`, `cross_bar` + `arbiter`):** Routes `{data, tag, src_port}` back to `src_port` (2 cycles `pop -> valid/q`).
+   - Pipelined `arbiter` adds a registered `r_pop_oh` grant stage (3 cycles from `grant -> r_pop_oh -> fifo_q/r_valid -> q/r_valid2`).
+3. **Bank RAM & metadata align (`scratch_memory_fragment` + `recv_memory_*`, `BANK_LATENCY` = 2 cycles):**
+   - `simple_ram` / `simple_tdp_ram` enable `BANK_OUTPUT_REG = 1` (`DOA_REG`/`DOB_REG` inside BRAM, 2-cycle bank read); `recv_memory_valid_pipe` and `recv_memory_meta_pipe` (`{tag, src_port}`) delay metadata in parallel by `BANK_LATENCY` cycles.
+4. **Response crossbar (`recv_cross_bar`, `cross_bar` + `arbiter`):** Routes `{data, tag, src_port}` back to `src_port` (3 cycles `grant -> r_pop_oh -> valid/q`).
 5. **Reorder queue (`reorder_queue`):** Writes response into `ram[tag]` and updates `occupancy_array`; pops in `beg_ptr` order whenever `beg_ptr[ADDR_DEPTH_WIDTH] == occupancy_array_q` and `!stall[p]`.
 
-Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`PORTS=4, 8, 16`) is **10 cycles**.
+Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`PORTS=4, 8, 16`) is **13 cycles**.
 
-### Work-Conserving Horizontal Round-Robin Arbiter (`rtl/arbiter.sv`)
+### Pipelined Work-Conserving Horizontal Round-Robin Arbiter (`rtl/arbiter.sv`)
 
-- **Mechanism:** Uses a one-hot priority mask `rr_mask` over `req = ~empty`. `masked_grant_oh = masked_req & (~masked_req + 1)` grants the lowest-index non-empty lane at or above the pointer, falling back to `unmasked_grant_oh = req & (~req + 1)` on wrap-around.
-- **Properties:**
-  - **Work-conserving (skip-empty):** Zero dead cycles scanning empty lanes.
-  - **Horizontal round-robin:** Advances `rr_mask` (`~(grant_oh | (grant_oh - 1))`) on every un-stalled pop (`!stall && |req`), preventing any continuously active lane from starving others.
-- **Timing note:** Keep `stall` gating only `pop` (`assign pop = stall ? '0 : grant_oh;`) and the `rr_mask` update enable, rather than folding `stall` ahead of `grant_oh`. That keeps `recv_cross_bar_almost_full -> send_cross_bar` as shallow as possible.
+- **Lookahead grant & registered `r_pop_oh`:** Drives `pop = r_pop_oh` directly from flip-flops. Eligibility uses `req[lane] = r_pop_oh[lane] ? !almost_empty[lane] : !empty[lane]` (with `ALMOST_EMPTY_COUNT = 1`, i.e. `count <= 1`), sustaining back-to-back 1-item/cycle streaming on a single active lane without underflow or bubbles.
+- **Parallel prefix-OR priority & mask update:** Replaces carry-chain `x & (~x + 1)` encoders with shared combinational prefix-OR flags (`masked_prior`, `unmasked_prior`) feeding both `grant_oh` and `next_rr_mask`, while one-hot-to-binary `pop_idx` decodes off the registered `r_pop_oh` vector.
+- **Properties:** Zero empty-lane bubbles and horizontal round-robin rotation (`rr_mask` advances when `!stall && any_req`), breaking the `r_empty -> grant -> pop -> std_fifo/CE` critical loop.
 
-### Registered-Flag & Configurable-RAM `std_fifo` (`rtl/std_fifo.sv`)
+### Registered-Flag & Configurable-RAM `std_fifo` (`rtl/std_fifo.sv`) and `cross_bar` (`rtl/cross_bar.sv`)
 
 - `r_count`, `r_empty`, `r_full`, `r_almost_empty`, and `r_almost_full` are maintained in flip-flops on `push ^ pop` transitions (and `r_beg`/`r_end` are narrowed to `[DEPTH_ADDR_WIDTH-1:0]`).
-- **Why registered flags:** Computing `empty = (r_end == r_beg)` and `almost_full = (count > AF_THRESH)` combinationally added 2 LUT6 levels ahead of the work-conserving priority encoder and crossbar stall path, degrading Vivado `PORTS=8` WNS to `-1.609 ns`. Registering the flags preserves exact cycle-by-cycle behavior and BRAM inference while cutting Vivado `PORTS=8` WNS to `-0.153 ns`.
+- **Why registered flags + registered `cross_bar.almost_full`:** Registering `std_fifo` status flags eliminates combinational pointer comparators ahead of the arbiter; enabling `REGISTER_ALMOST_FULL = 1` in `cross_bar.sv` registers the `N`-way `almost_full` OR-reduction so it drops off both `recv_cross_bar -> send_cross_bar.stall` and external `full`.
 - **Distributed RAM vs. BRAM (`USE_DISTRIBUTED_RAM`, default `(DEPTH <= 64) ? 1 : 0`):** Shallow crossbar lane FIFOs (`DEPTH <= 64`) default to `(* ram_style = "distributed" *)` with asynchronous read (`ram_rdata = ram[r_end]`) captured into the registered `q` output, keeping exact 1-cycle read latency while avoiding Block RAM consumption on `2 * N^2` shallow lanes. Setting `FIFO_USE_DISTRIBUTED_RAM=0` reverts to synchronous BRAM-inferable storage.
 
 ### Backpressure Skid Margins
 
-- `send_cross_bar` (`ALMOST_FULL_THRESHOLD = 2`): External `full = reorder_full | send_cross_bar_almost_full` provides skid headroom for the 1-cycle `send_reorder_*` input register.
-- `recv_cross_bar` (`ALMOST_FULL_THRESHOLD = 4`): Drives `send_cross_bar.stall` to absorb packets already inside `send_cross_bar`'s 2-cycle pipeline, `simple_ram`, and `recv_memory_*` without overflowing `recv_cross_bar`.
+- `send_cross_bar` (`ALMOST_FULL_THRESHOLD = 3`, `REGISTER_ALMOST_FULL = 1`): External `full = reorder_full | send_cross_bar_almost_full` covers the 1-cycle `send_reorder_*` input register plus the 1-cycle registered `almost_full`.
+- `recv_cross_bar` (`RECV_AF_THRESHOLD = 6 + (BANK_OUTPUT_REG != 0)` = `7`, `REGISTER_ALMOST_FULL = 1`): Drives `send_cross_bar.stall` to absorb packets in flight across `recv_cross_bar`'s registered `almost_full`, `send_cross_bar`'s 3-cycle pipeline (`r_pop_oh`, `fifo_q`, `q`), `BANK_LATENCY` (2 cycles when `BANK_OUTPUT_REG = 1`), and `recv_memory_*` without overflowing.
 
 ### Known Bottlenecks & Next Levers
 
-- **`O(N^2)` LUT/FF scaling:** With `FIFO_USE_DISTRIBUTED_RAM=1` and `REORDER_USE_DISTRIBUTED_RAM=1` (defaults for `DEPTH <= 64`), 8-port Vivado synthesis drops from `208` BRAM tiles to **`8` BRAM tiles** (the 8 actual memory banks) at the cost of `7360` LUTRAMs (`LUT as Memory`) and `14818` registers (`q` output registers moved out of BRAM primitives).
-  - Next levers: True dual-port BRAM banking (`2 x N/2` sub-networks sharing dual-port banks) to halve `N^2` crossbar lanes, and decoupling `PORTS` from `BANKS`.
+- **`O(N^2)` LUT/FF scaling:** With `FIFO_USE_DISTRIBUTED_RAM=1` and `REORDER_USE_DISTRIBUTED_RAM=1` (defaults for `DEPTH <= 64`), 8-port Vivado synthesis drops from `208` BRAM tiles to **`8` BRAM tiles** (the 8 actual memory banks) at the cost of `7376` LUTRAMs (`LUT as Memory`) and `14666` registers (`dp_fully_connected` halves these to `3984` LUTRAMs and `8690` registers).
+  - Next levers: Decoupling `PORTS` from `BANKS` and post-place-and-route (`impl`) physical timing characterization.
 
 ---
 
@@ -130,12 +128,12 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 | --- | --- | --- | --- | --- | --- | --- |
 | `omega` | 8 | 64 | 100.00% / 29 | 82.77% / 92 | 13.05% / 465 | 13.05% / 459 |
 | `dp_omega` | 8 | 64 | 100.00% / 21 | 93.05% / 81 | 25.59% / 253 | 25.58% / 250 |
-| `fully_connected` | 8 | 32 | 100.00% / 17 | 96.40% / 65 | 12.80% / 250 | 100.00% / 10 |
-| `dp_fully_connected` | 8 | 32 | 100.00% / 13 | 97.47% / 69 | 25.30% / 129 | 100.00% / 10 |
+| `fully_connected` | 8 | 32 | 100.00% / 20 | 96.29% / 68 | 12.80% / 251 | 100.00% / 13 |
+| `dp_fully_connected` | 8 | 32 | 100.00% / 16 | 97.63% / 72 | 25.29% / 129 | 100.00% / 13 |
 | `omega` | 16 | 64 | 100.00% / 41 | 67.43% / 142 | 6.72% / 789 | 6.73% / 789 |
 | `dp_omega` | 16 | 64 | 100.00% / 29 | 82.00% / 105 | 13.05% / 465 | 13.05% / 462 |
-| `fully_connected` | 16 | 32 | 100.00% / 25 | 94.86% / 83 | 6.55% / 488 | 100.00% / 10 |
-| `dp_fully_connected` | 16 | 32 | 100.00% / 17 | 96.07% / 65 | 12.80% / 250 | 100.00% / 10 |
+| `fully_connected` | 16 | 32 | 100.00% / 28 | 94.65% / 70 | 6.54% / 473 | 100.00% / 13 |
+| `dp_fully_connected` | 16 | 32 | 100.00% / 20 | 95.75% / 75 | 12.80% / 251 | 100.00% / 13 |
 
 ### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `PORTS=8`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, 250 MHz / 4.000 ns)
 
@@ -143,12 +141,19 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `omega` | 64 (`BANK_OUTPUT_REG=1`) | 5690 (4740 + 950) | 9489 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+0.990** | **0.000 / 0** |
 | `dp_omega` | 64 (`BANK_OUTPUT_REG=1`) | 4496 (3544 + 952) | 7156 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+1.011** | **0.000 / 0** |
-| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 13828 (6452 + 7376) | 14306 | 1160 / 0 | 8 (8 RAMB36, 0 RAMB18) | -0.153 | -10.609 / 105 |
-| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`) | 7321 (3337 + 3984) | 8466 | 0 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+0.666** | **0.000 / 0** |
+| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 13523 (6147 + 7376) | 14666 | 1160 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+0.594** | **0.000 / 0** |
+| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 7277 (3293 + 3984) | 8690 | 0 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+1.030** | **0.000 / 0** |
 
 ---
 
 ## 8. Architecture Change Log
+
+- **Crossbar & FC bank Fmax pipelining (`rtl/arbiter.sv`, `rtl/cross_bar.sv`, `rtl/fully_connected_multi_port_memory.sv`, `rtl/dp_fully_connected_*.sv`):**
+  - **Motivation:** After Omega reached `+0.990 ns` / `+1.011 ns` WNS, `fully_connected` remained at `-0.153 ns` (`~241 MHz`, `105` failing endpoints) and `dp_fully_connected` at `+0.666 ns` (`~300 MHz`) due to the single-cycle `r_empty/rr_mask -> grant_oh -> pop -> std_fifo/CE` loop, combinational `cross_bar.almost_full` OR-reduction, and un-pipelined bank BRAM outputs.
+  - **Implementation:** Registered `r_pop_oh` in `arbiter.sv` using `almost_empty` lookahead eligibility (`r_pop_oh[i] ? !almost_empty[i] : !empty[i]`), shared prefix-OR logic for `grant_oh`/`next_rr_mask`, and post-register `pop_idx` decode; added `REGISTER_ALMOST_FULL=1` in `cross_bar.sv`; enabled `BANK_OUTPUT_REG=1` (`DOA_REG`/`DOB_REG`) in `fully_connected` and `dp_fully_connected` with updated skid thresholds (`3` send, `7` recv).
+  - **Measured impact (`PORTS=8`, `xc7a200tfbg676-2`, 250 MHz):**
+    - `fully_connected`: WNS `-0.153 ns -> +0.594 ns` (~241 -> **~294 MHz**, `0` failing endpoints), LUTs `13828 -> 13523`, Regs `14306 -> 14666`.
+    - `dp_fully_connected`: WNS `+0.666 ns -> +1.030 ns` (~300 -> **~337 MHz**, `0` failing endpoints), LUTs `7321 -> 7277`, Regs `8466 -> 8690`.
 
 - **Omega & shared-primitive Fmax pipelining (`rtl/linked_list_fifo.sv`, `rtl/reorder_queue.sv`, `rtl/simple_ram.sv`, `rtl/simple_tdp_ram.sv`, `rtl/omega_multi_port_memory.sv`, `rtl/dp_omega_*.sv`):**
   - **Motivation:** Vivado 2025.1 timing analysis showed `omega` and `dp_omega` stalled at ~191 MHz (`-1.243 ns` / `-1.242 ns` WNS) due to a multi-RAM combinational loop (`state -> r_beg -> linked_ram -> free`) inside `linked_list_fifo`, followed by a 64-FF `occupancy_array` mux tree in `reorder_queue` (`+0.463 ns`) and un-pipelined bank BRAM outputs (`+1.122 ns`).

@@ -23,6 +23,7 @@ module fully_connected_multi_port_memory #(
     parameter int FIFO_DEPTH                  = 32,
     parameter int FIFO_USE_DISTRIBUTED_RAM    = (FIFO_DEPTH <= 64) ? 1 : 0,
     parameter int REORDER_USE_DISTRIBUTED_RAM = (REORDER_DEPTH <= 64) ? 1 : 0,
+    parameter int BANK_OUTPUT_REG             = 1,
     localparam int DEPTH                      = FRAGMENT_DEPTH * PORTS,
     localparam int ADDR_WIDTH                 = $clog2(DEPTH)
 ) (
@@ -44,8 +45,10 @@ module fully_connected_multi_port_memory #(
     localparam int REQ_META_BITS    = REORDER_BITS + PORTS_ADDR_WIDTH;
     localparam int REQ_DATA_WIDTH   = (WIDTH > REQ_META_BITS) ? WIDTH : REQ_META_BITS;
     localparam int SEND_CB_WIDTH    = 1 + ADDR_WIDTH + REQ_DATA_WIDTH;
-    localparam int RECV_CB_WIDTH    = WIDTH + REORDER_BITS + PORTS_ADDR_WIDTH;
-    localparam int RQ_WIDTH         = WIDTH + REORDER_BITS;
+    localparam int RECV_CB_WIDTH     = WIDTH + REORDER_BITS + PORTS_ADDR_WIDTH;
+    localparam int RQ_WIDTH          = WIDTH + REORDER_BITS;
+    localparam int BANK_LATENCY      = 1 + ((BANK_OUTPUT_REG != 0) ? 1 : 0);
+    localparam int RECV_AF_THRESHOLD = 6 + ((BANK_OUTPUT_REG != 0) ? 1 : 0);
 
     typedef struct packed {
         logic [REQ_DATA_WIDTH-1:0]   data;
@@ -182,8 +185,9 @@ module fully_connected_multi_port_memory #(
         .OUT_PORTS(PORTS),
         .FIFO_DEPTH(FIFO_DEPTH),
         .OUT_PORT_ADDR_LSB(1),
-        .ALMOST_FULL_THRESHOLD(2),
-        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
+        .ALMOST_FULL_THRESHOLD(3),
+        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM),
+        .REGISTER_ALMOST_FULL(1)
     ) send_cross_bar (
         .rst(r_rst),
         .clk(clk),
@@ -202,9 +206,11 @@ module fully_connected_multi_port_memory #(
     // -------------------------------------------------------------------------
     // Interleaved Single-Port Memory Banks
     // -------------------------------------------------------------------------
-    logic [WIDTH-1:0]         recv_memory_data  [0:PORTS-1];
-    logic [PORTS-1:0]         recv_memory_valid;
-    logic [REQ_META_BITS-1:0] recv_memory_meta  [0:PORTS-1];
+    logic [WIDTH-1:0]                    recv_memory_data       [0:PORTS-1];
+    logic [PORTS-1:0]                    recv_memory_valid_pipe [0:BANK_LATENCY-1];
+    logic [PORTS-1:0][REQ_META_BITS-1:0] recv_memory_meta_pipe  [0:BANK_LATENCY-1];
+    logic [PORTS-1:0]                    recv_memory_valid;
+    logic [PORTS-1:0][REQ_META_BITS-1:0] recv_memory_meta;
 
     for (genvar g = 0; g < PORTS; g++) begin : generate_memory_fragment
         /* verilator lint_off UNUSEDSIGNAL */
@@ -216,7 +222,8 @@ module fully_connected_multi_port_memory #(
 
         simple_ram #(
             .WIDTH(WIDTH),
-            .DEPTH(FRAGMENT_DEPTH)
+            .DEPTH(FRAGMENT_DEPTH),
+            .OUTPUT_REG(BANK_OUTPUT_REG)
         ) scratch_memory_fragment (
             .clk(clk),
             .wr_en(send_cross_bar_valid[g] && pkt_out.wr_en),
@@ -228,17 +235,24 @@ module fully_connected_multi_port_memory #(
 
     always_ff @(posedge clk) begin
         if (r_rst) begin
-            recv_memory_valid <= '0;
-            for (int i = 0; i < PORTS; i++) begin
-                recv_memory_meta[i] <= '0;
+            for (int s = 0; s < BANK_LATENCY; s++) begin
+                recv_memory_valid_pipe[s] <= '0;
+                recv_memory_meta_pipe[s]  <= '0;
             end
         end else begin
             for (int i = 0; i < PORTS; i++) begin
-                recv_memory_valid[i] <= send_cross_bar_valid[i] && !send_cb_write[i];
-                recv_memory_meta[i]  <= send_cb_data[i][REQ_META_BITS-1:0];
+                recv_memory_valid_pipe[0][i] <= send_cross_bar_valid[i] && !send_cb_write[i];
+                recv_memory_meta_pipe[0][i]  <= send_cb_data[i][REQ_META_BITS-1:0];
+            end
+            for (int s = 0; s < BANK_LATENCY - 1; s++) begin
+                recv_memory_valid_pipe[s+1] <= recv_memory_valid_pipe[s];
+                recv_memory_meta_pipe[s+1]  <= recv_memory_meta_pipe[s];
             end
         end
     end
+
+    assign recv_memory_valid = recv_memory_valid_pipe[BANK_LATENCY-1];
+    assign recv_memory_meta  = recv_memory_meta_pipe[BANK_LATENCY-1];
 
     // -------------------------------------------------------------------------
     // Response Fully-Connected Crossbar (Memory Banks -> Ports)
@@ -262,8 +276,9 @@ module fully_connected_multi_port_memory #(
         .OUT_PORTS(PORTS),
         .FIFO_DEPTH(FIFO_DEPTH),
         .OUT_PORT_ADDR_LSB(0),
-        .ALMOST_FULL_THRESHOLD(4),
-        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
+        .ALMOST_FULL_THRESHOLD(RECV_AF_THRESHOLD),
+        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM),
+        .REGISTER_ALMOST_FULL(1)
     ) recv_cross_bar (
         .rst(r_rst),
         .clk(clk),

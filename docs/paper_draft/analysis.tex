@@ -119,13 +119,13 @@ Using the pluggable \texttt{make compare} harness, Table~\ref{tbl:dp_bench} and 
     \hline
     \texttt{omega}              &  8 & 64 & 100.00\% / 29 & 82.77\% / 92  & 13.05\% / 465 &  13.05\% / 459 \\
     \texttt{dp\_omega}          &  8 & 64 & 100.00\% / 21 & \textbf{93.05\% / 81} & \textbf{25.59\% / 253} & \textbf{25.58\% / 250} \\
-    \texttt{fully\_connected}   &  8 & 32 & 100.00\% / 17 & 96.40\% / 65  & 12.80\% / 250 & 100.00\% / 10 \\
-    \texttt{dp\_fully\_connected} & 8 & 32 & 100.00\% / \textbf{13} & \textbf{97.47\%} / 69 & \textbf{25.30\% / 129} & 100.00\% / 10 \\
+    \texttt{fully\_connected}   &  8 & 32 & 100.00\% / 20 & 96.29\% / 68  & 12.80\% / 251 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected} & 8 & 32 & 100.00\% / \textbf{16} & \textbf{97.63\% / 72} & \textbf{25.29\% / 129} & 100.00\% / 13 \\
     \hline
     \texttt{omega}              & 16 & 64 & 100.00\% / 41 & 67.43\% / 142 &  6.72\% / 789 &   6.73\% / 789 \\
     \texttt{dp\_omega}          & 16 & 64 & 100.00\% / 29 & \textbf{82.00\% / 105} & \textbf{13.05\% / 465} & \textbf{13.05\% / 462} \\
-    \texttt{fully\_connected}   & 16 & 32 & 100.00\% / 25 & 94.86\% / 83  &  6.55\% / 488 & 100.00\% / 10 \\
-    \texttt{dp\_fully\_connected} & 16 & 32 & 100.00\% / \textbf{17} & \textbf{96.07\% / 65} & \textbf{12.80\% / 250} & 100.00\% / 10 \\
+    \texttt{fully\_connected}   & 16 & 32 & 100.00\% / 28 & 94.65\% / 70  &  6.54\% / 473 & 100.00\% / 13 \\
+    \texttt{dp\_fully\_connected} & 16 & 32 & 100.00\% / \textbf{20} & \textbf{95.75\% / 75} & \textbf{12.80\% / 251} & 100.00\% / 13 \\
     \hline
     \end{tabular}
 \end{table*}
@@ -141,12 +141,12 @@ Using the pluggable \texttt{make compare} harness, Table~\ref{tbl:dp_bench} and 
     Arch & LUTs & Regs & BRAM & WNS (ns) & TNS / Fail \\
     \hline
     \texttt{omega}               &  5690 &  9489 & 20 & +0.990 & 0.0 / 0 \\
-    \texttt{dp\_omega}           &  4496 &  7156 & 20 & \textbf{+1.011} & \textbf{0.0 / 0} \\
-    \texttt{fully\_connected}    & 13828 & 14306 &  8 & -0.153 & -10.6 / 105 \\
-    \texttt{dp\_fully\_connected}&  7321 &  8466 &  8 & +0.666 & 0.0 / 0 \\
+    \texttt{dp\_omega}           &  4496 &  7156 & 20 & +1.011 & 0.0 / 0 \\
+    \texttt{fully\_connected}    & 13523 & 14666 &  8 & +0.594 & 0.0 / 0 \\
+    \texttt{dp\_fully\_connected}&  7277 &  8690 &  8 & \textbf{+1.030} & \textbf{0.0 / 0} \\
     \hline
     \end{tabular}
 \end{table}
 
-As predicted in Section~\ref{sec:dualportbank}, an $N$-port dual-port-banked core achieves the throughput and drain latency of an $(N/2)$-port single-port core while requiring roughly half the interconnect logic. At 8 ports, \texttt{dp\_fully\_connected} cuts total LUTs by 47.1\% (13{,}828 to 7{,}321) and registers by 40.8\% (14{,}306 to 8{,}466), keeps Block RAMs at 8 \texttt{RAMB36E1} tiles, doubles congested throughput (12.80\% to 25.30\%), and improves 250\,MHz Vivado WNS from $-0.153$\,ns to \textbf{$+0.666$\,ns} (zero failing endpoints, boosted further by moving the \texttt{reorder\_queue} occupancy bit-array into distributed RAM). Likewise, \texttt{dp\_omega} reduces 8-port LUTs by 21.0\% and registers by 24.6\% relative to \texttt{omega}, raises 8-port random throughput from 82.77\% to 93.05\% (and 16-port random from 67.43\% to 82.00\%), and doubles segregated and congested throughput at both port counts. Together with the \texttt{linked\_list\_fifo} free-slot stack, head prefetch (\texttt{PREFETCH\_POP\_HEAD=1}), and absorbed bank BRAM output registers (\texttt{BANK\_OUTPUT\_REG=1}), \texttt{omega} and \texttt{dp\_omega} eliminate their earlier $-1.24$\,ns critical path to achieve $+0.990$\,ns and \textbf{$+1.011$\,ns} WNS ($\sim$335\,MHz post-synthesis on Artix-7~$-2$).
+As predicted in Section~\ref{sec:dualportbank}, an $N$-port dual-port-banked core achieves the throughput and drain latency of an $(N/2)$-port single-port core while requiring roughly half the interconnect logic. At 8 ports, \texttt{dp\_fully\_connected} cuts total LUTs by 46.2\% (13{,}523 to 7{,}277) and registers by 40.7\% (14{,}666 to 8{,}690), keeps Block RAMs at 8 \texttt{RAMB36E1} tiles, and doubles congested throughput (12.80\% to 25.29\%). Together with the pipelined arbiter grant (\texttt{r\_pop\_oh}), registered \texttt{cross\_bar} \texttt{almost\_full}, distributed \texttt{reorder\_queue} occupancy bit-array, and absorbed bank BRAM output registers (\texttt{BANK\_OUTPUT\_REG=1}), \texttt{fully\_connected} improves 250\,MHz Vivado WNS from $-0.153$\,ns to $+0.594$\,ns ($\sim$294\,MHz) and \texttt{dp\_fully\_connected} reaches \textbf{$+1.030$\,ns} ($\sim$337\,MHz) with zero failing endpoints. Likewise, \texttt{dp\_omega} reduces 8-port LUTs by 21.0\% and registers by 24.6\% relative to \texttt{omega}, raises 8-port random throughput from 82.77\% to 93.05\% (and 16-port random from 67.43\% to 82.00\%), and doubles segregated and congested throughput at both port counts while achieving $+1.011$\,ns WNS ($\sim$335\,MHz).
 

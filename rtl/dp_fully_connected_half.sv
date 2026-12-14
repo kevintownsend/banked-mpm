@@ -23,7 +23,8 @@ module dp_fully_connected_half #(
     parameter int REORDER_DEPTH               = 32,
     parameter int FIFO_DEPTH                  = 32,
     parameter int FIFO_USE_DISTRIBUTED_RAM    = 1,
-    parameter int REORDER_USE_DISTRIBUTED_RAM = 1
+    parameter int REORDER_USE_DISTRIBUTED_RAM = 1,
+    parameter int BANK_OUTPUT_REG             = 1
 ) (
     input  logic                                     r_rst,
     input  logic                                     clk,
@@ -48,6 +49,8 @@ module dp_fully_connected_half #(
     localparam int SEND_CB_WIDTH         = 1 + ADDR_WIDTH + REQ_DATA_WIDTH;
     localparam int RECV_CB_WIDTH         = WIDTH + REORDER_BITS + HALF_PORTS_ADDR_WIDTH;
     localparam int RQ_WIDTH              = WIDTH + REORDER_BITS;
+    localparam int BANK_LATENCY          = 1 + ((BANK_OUTPUT_REG != 0) ? 1 : 0);
+    localparam int RECV_AF_THRESHOLD     = 6 + ((BANK_OUTPUT_REG != 0) ? 1 : 0);
 
     typedef struct packed {
         logic [REQ_DATA_WIDTH-1:0]        data;
@@ -165,8 +168,9 @@ module dp_fully_connected_half #(
         .OUT_PORTS(HALF_PORTS),
         .FIFO_DEPTH(FIFO_DEPTH),
         .OUT_PORT_ADDR_LSB(1),
-        .ALMOST_FULL_THRESHOLD(2),
-        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
+        .ALMOST_FULL_THRESHOLD(3),
+        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM),
+        .REGISTER_ALMOST_FULL(1)
     ) send_cross_bar (
         .rst(r_rst),
         .clk(clk),
@@ -179,11 +183,13 @@ module dp_fully_connected_half #(
         .almost_full(send_cross_bar_almost_full)
     );
 
-    logic [HALF_PORTS-1:0]     send_cb_write;
-    logic [REQ_DATA_WIDTH-1:0] send_cb_data     [0:HALF_PORTS-1];
-    logic [WIDTH-1:0]          recv_memory_data [0:HALF_PORTS-1];
-    logic [HALF_PORTS-1:0]     recv_memory_valid;
-    logic [REQ_META_BITS-1:0]  recv_memory_meta [0:HALF_PORTS-1];
+    logic [HALF_PORTS-1:0]                       send_cb_write;
+    logic [REQ_DATA_WIDTH-1:0]                   send_cb_data           [0:HALF_PORTS-1];
+    logic [WIDTH-1:0]                            recv_memory_data       [0:HALF_PORTS-1];
+    logic [HALF_PORTS-1:0]                       recv_memory_valid_pipe [0:BANK_LATENCY-1];
+    logic [HALF_PORTS-1:0][REQ_META_BITS-1:0]    recv_memory_meta_pipe  [0:BANK_LATENCY-1];
+    logic [HALF_PORTS-1:0]                       recv_memory_valid;
+    logic [HALF_PORTS-1:0][REQ_META_BITS-1:0]    recv_memory_meta;
 
     for (genvar g = 0; g < HALF_PORTS; g++) begin : connect_bank_port
         /* verilator lint_off UNUSEDSIGNAL */
@@ -200,17 +206,24 @@ module dp_fully_connected_half #(
 
     always_ff @(posedge clk) begin
         if (r_rst) begin
-            recv_memory_valid <= '0;
-            for (int i = 0; i < HALF_PORTS; i++) begin
-                recv_memory_meta[i] <= '0;
+            for (int s = 0; s < BANK_LATENCY; s++) begin
+                recv_memory_valid_pipe[s] <= '0;
+                recv_memory_meta_pipe[s]  <= '0;
             end
         end else begin
             for (int i = 0; i < HALF_PORTS; i++) begin
-                recv_memory_valid[i] <= send_cross_bar_valid[i] && !send_cb_write[i];
-                recv_memory_meta[i]  <= send_cb_data[i][REQ_META_BITS-1:0];
+                recv_memory_valid_pipe[0][i] <= send_cross_bar_valid[i] && !send_cb_write[i];
+                recv_memory_meta_pipe[0][i]  <= send_cb_data[i][REQ_META_BITS-1:0];
+            end
+            for (int s = 0; s < BANK_LATENCY - 1; s++) begin
+                recv_memory_valid_pipe[s+1] <= recv_memory_valid_pipe[s];
+                recv_memory_meta_pipe[s+1]  <= recv_memory_meta_pipe[s];
             end
         end
     end
+
+    assign recv_memory_valid = recv_memory_valid_pipe[BANK_LATENCY-1];
+    assign recv_memory_meta  = recv_memory_meta_pipe[BANK_LATENCY-1];
 
     // -------------------------------------------------------------------------
     // Response Crossbar (Shared TDP Banks -> Sub-ports)
@@ -234,8 +247,9 @@ module dp_fully_connected_half #(
         .OUT_PORTS(HALF_PORTS),
         .FIFO_DEPTH(FIFO_DEPTH),
         .OUT_PORT_ADDR_LSB(0),
-        .ALMOST_FULL_THRESHOLD(4),
-        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM)
+        .ALMOST_FULL_THRESHOLD(RECV_AF_THRESHOLD),
+        .FIFO_USE_DISTRIBUTED_RAM(FIFO_USE_DISTRIBUTED_RAM),
+        .REGISTER_ALMOST_FULL(1)
     ) recv_cross_bar (
         .rst(r_rst),
         .clk(clk),
