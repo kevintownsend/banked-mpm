@@ -40,6 +40,7 @@ module arbiter #(
 
     logic [PORTS-1:0] pop;
     logic [PORTS-1:0] empty;
+    logic [PORTS-1:0] almost_empty;
     logic [WIDTH-1:0] fifo_q [0:PORTS-1];
 
     for (genvar lane = 0; lane < PORTS; lane++) begin : fifo_generate
@@ -60,37 +61,60 @@ module arbiter #(
             .empty(empty[lane]),
             /* verilator lint_off PINCONNECTEMPTY */
             .count(),
-            .almost_empty(),
             /* verilator lint_on PINCONNECTEMPTY */
+            .almost_empty(almost_empty[lane]),
             .almost_full(almost_full[lane])
         );
     end
 
-    localparam logic [PORTS-1:0] ONE = {{(PORTS-1){1'b0}}, 1'b1};
-
     logic [PORTS-1:0]            rr_mask;
+    logic [PORTS-1:0]            r_pop_oh;
     logic [PORTS-1:0]            req;
     logic [PORTS-1:0]            masked_req;
+    logic [PORTS-1:0]            masked_prior;
+    logic [PORTS-1:0]            unmasked_prior;
+    logic                        any_masked;
+    logic                        any_req;
     logic [PORTS-1:0]            masked_grant_oh;
     logic [PORTS-1:0]            unmasked_grant_oh;
     logic [PORTS-1:0]            grant_oh;
     logic [PORTS-1:0]            next_rr_mask;
-    logic [PORTS_ADDR_WIDTH-1:0] grant_idx;
+    logic [PORTS_ADDR_WIDTH-1:0] pop_idx;
     logic [PORTS_ADDR_WIDTH-1:0] prev_grant_idx;
 
-    assign req               = ~empty;
-    assign masked_req        = req & rr_mask;
-    assign masked_grant_oh   = masked_req & (~masked_req + ONE);
-    assign unmasked_grant_oh = req        & (~req        + ONE);
-    assign grant_oh          = (|masked_req) ? masked_grant_oh : unmasked_grant_oh;
-    assign pop               = stall ? '0 : grant_oh;
-    assign next_rr_mask      = ~(grant_oh | (grant_oh - ONE));
+    for (genvar lane = 0; lane < PORTS; lane++) begin : gen_req
+        // Lookahead eligibility: if this lane is popping right now (r_pop_oh[lane]),
+        // check !almost_empty (count >= 2) to sustain 1-item/cycle streaming without underflow.
+        assign req[lane]        = r_pop_oh[lane] ? !almost_empty[lane] : !empty[lane];
+        assign masked_req[lane] = req[lane] & rr_mask[lane];
+    end
 
     always_comb begin
-        grant_idx = '0;
+        logic m_seen;
+        logic u_seen;
+        m_seen = 1'b0;
+        u_seen = 1'b0;
         for (int i = 0; i < PORTS; i++) begin
-            if (grant_oh[i]) begin
-                grant_idx = i[PORTS_ADDR_WIDTH-1:0];
+            masked_prior[i]   = m_seen;
+            unmasked_prior[i] = u_seen;
+            m_seen            = m_seen | masked_req[i];
+            u_seen            = u_seen | req[i];
+        end
+        any_masked = m_seen;
+        any_req    = u_seen;
+    end
+
+    assign masked_grant_oh   = masked_req & ~masked_prior;
+    assign unmasked_grant_oh = req        & ~unmasked_prior;
+    assign grant_oh          = any_masked ? masked_grant_oh : unmasked_grant_oh;
+    assign next_rr_mask      = any_masked ? masked_prior    : unmasked_prior;
+    assign pop               = r_pop_oh;
+
+    always_comb begin
+        pop_idx = '0;
+        for (int i = 0; i < PORTS; i++) begin
+            if (r_pop_oh[i]) begin
+                pop_idx = i[PORTS_ADDR_WIDTH-1:0];
             end
         end
     end
@@ -101,17 +125,19 @@ module arbiter #(
     always_ff @(posedge clk) begin
         if (rst) begin
             rr_mask        <= '1;
+            r_pop_oh       <= '0;
             prev_grant_idx <= '0;
             r_valid        <= 1'b0;
             r_valid2       <= 1'b0;
             q              <= '0;
         end else begin
-            if (!stall && (|req)) begin
+            r_pop_oh <= stall ? '0 : grant_oh;
+            if (!stall && any_req) begin
                 rr_mask <= next_rr_mask;
             end
-            prev_grant_idx <= grant_idx;
+            prev_grant_idx <= pop_idx;
             q              <= fifo_q[prev_grant_idx];
-            r_valid        <= |pop;
+            r_valid        <= |r_pop_oh;
             r_valid2       <= r_valid;
         end
     end
