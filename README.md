@@ -29,7 +29,7 @@ All four registered cores share an identical top-level SystemVerilog interface w
 | **Buffering** | `N` `linked_list_fifo` (`N` colors) | `N` `linked_list_fifo` (`N/2` colors) | `2 × N^2` `std_fifo` lanes | `2 × (N/2)^2` `std_fifo` lanes (`N^2/2`) |
 | **Routing Network** | `log2(N)`-stage Omega networks | Two `(N/2)`-port `log2(N)-1`-stage Omega networks | `N`-port crossbars (work-conserving RR) | Two `(N/2)`-port crossbars (work-conserving RR) |
 | **Segregated Throughput** | `~1/N` | `~2/N` | `~100%` | `~100%` |
-| **8-Port Vivado LUTs / BRAM / WNS** | `5690` / `20` / `+0.990 ns` | `4496` / `20` / `+1.011 ns` | `13523` / `8` / `+0.594 ns` | `7277` / `8` / `+1.030 ns` |
+| **8-Port Vivado LUTs / BRAM / WNS** | `5690` / `20` / `+0.990 ns` | `4496` / `20` / `+1.011 ns` | `13219` / `8` / `+0.594 ns` | `7197` / `8` / `+1.030 ns` |
 | **Recommended Use** | Very high port counts (`>= 32`) | Highest Fmax & lowest LUTs (`>= 16` ports) | `N = 2` (DP requires `>= 4`) | Best all-around `< 16` ports (fastest Fmax & highest throughput) |
 
 ---
@@ -40,7 +40,7 @@ All four registered cores share an identical top-level SystemVerilog interface w
 
 - **Simulation & Linting**: [Verilator](https://www.veripool.org/verilator/) (`>= 5.0`)
 - **Open-source elaboration/synthesis check**: [Yosys](https://yosyshq.net/yosys/)
-- **FPGA synthesis (optional)**: Xilinx Vivado
+- **FPGA synthesis (optional)**: Xilinx Vivado (tested with Vivado 2026.2)
 
 ### Common Commands
 

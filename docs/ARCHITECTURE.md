@@ -67,7 +67,7 @@ Observed uncontended `Segregated` drain latency in `multi_port_memory_bench` (`P
 
 ### Known Bottlenecks & Next Levers
 
-- **`O(N^2)` LUT/FF scaling:** With `FIFO_USE_DISTRIBUTED_RAM=1` and `REORDER_USE_DISTRIBUTED_RAM=1` (defaults for `DEPTH <= 64`), 8-port Vivado synthesis drops from `208` BRAM tiles to **`8` BRAM tiles** (the 8 actual memory banks) at the cost of `7376` LUTRAMs (`LUT as Memory`) and `14666` registers (`dp_fully_connected` halves these to `3984` LUTRAMs and `8690` registers).
+- **`O(N^2)` LUT/FF scaling:** With `FIFO_USE_DISTRIBUTED_RAM=1` and `REORDER_USE_DISTRIBUTED_RAM=1` (defaults for `DEPTH <= 64`), 8-port Vivado synthesis drops from `208` BRAM tiles to **`8` BRAM tiles** (the 8 actual memory banks) at the cost of `7104` LUTRAMs (`LUT as Memory`) and `14666` registers (`dp_fully_connected` halves these to `3904` LUTRAMs and `8690` registers).
   - Next levers: Decoupling `PORTS` from `BANKS` and post-place-and-route (`impl`) physical timing characterization.
 
 ---
@@ -135,18 +135,22 @@ Every FPGA Block RAM primitive is natively true dual-port (TDP). Rather than lea
 | `fully_connected` | 16 | 32 | 100.00% / 28 | 94.65% / 70 | 6.54% / 473 | 100.00% / 13 |
 | `dp_fully_connected` | 16 | 32 | 100.00% / 20 | 95.75% / 75 | 12.80% / 251 | 100.00% / 13 |
 
-### Vivado Out-of-Context Synthesis (`xc7a200tfbg676-2`, `PORTS=8`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, 250 MHz / 4.000 ns)
+### Vivado 2026.2 Out-of-Context Synthesis (`xc7a200tfbg676-2`, `PORTS=8`, `WIDTH=64`, `FRAGMENT_DEPTH=512`, `REORDER_DEPTH=64`, 250 MHz / 4.000 ns)
 
 | Core | FIFO / Variant | Slice LUTs (Logic + LUTRAM) | Slice Regs | F7 / F8 Muxes | BRAM Tiles | WNS (ns) | TNS (ns) / Failing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `omega` | 64 (`BANK_OUTPUT_REG=1`) | 5690 (4740 + 950) | 9489 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+0.990** | **0.000 / 0** |
 | `dp_omega` | 64 (`BANK_OUTPUT_REG=1`) | 4496 (3544 + 952) | 7156 | 0 / 0 | 20 (16 RAMB36, 8 RAMB18) | **+1.011** | **0.000 / 0** |
-| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 13523 (6147 + 7376) | 14666 | 1160 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+0.594** | **0.000 / 0** |
-| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 7277 (3293 + 3984) | 8690 | 0 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+1.030** | **0.000 / 0** |
+| `fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 13219 (6115 + 7104) | 14666 | 1160 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+0.594** | **0.000 / 0** |
+| `dp_fully_connected` | 32 (`USE_DISTRIBUTED_RAM=1`, `BANK_OUTPUT_REG=1`) | 7197 (3293 + 3904) | 8690 | 0 / 0 | 8 (8 RAMB36, 0 RAMB18) | **+1.030** | **0.000 / 0** |
 
 ---
 
 ## 8. Architecture Change Log
+
+- **Vivado 2026.2 toolchain upgrade & baseline re-verification:**
+  - Upgraded local synthesis flow to **Vivado v2026.2** (`xc7a200tfbg676-2`, 250 MHz / 4.000 ns OOC) with identical BRAM/LUTRAM inference and timing slack (`0` failing endpoints across all 4-port and 8-port cores; identical WNS/Regs/BRAM).
+  - Improved LUTRAM packing reduced 8-port LUTs by `304` on `fully_connected` (`13523 -> 13219`) and `80` on `dp_fully_connected` (`7277 -> 7197`), and 4-port LUTs on `dp_omega` (`1648 -> 1640`), `fully_connected` (`3651 -> 3611`), and `dp_fully_connected` (`2096 -> 2088`).
 
 - **Crossbar & FC bank Fmax pipelining (`rtl/arbiter.sv`, `rtl/cross_bar.sv`, `rtl/fully_connected_multi_port_memory.sv`, `rtl/dp_fully_connected_*.sv`):**
   - **Motivation:** After Omega reached `+0.990 ns` / `+1.011 ns` WNS, `fully_connected` remained at `-0.153 ns` (`~241 MHz`, `105` failing endpoints) and `dp_fully_connected` at `+0.666 ns` (`~300 MHz`) due to the single-cycle `r_empty/rr_mask -> grant_oh -> pop -> std_fifo/CE` loop, combinational `cross_bar.almost_full` OR-reduction, and un-pipelined bank BRAM outputs.
