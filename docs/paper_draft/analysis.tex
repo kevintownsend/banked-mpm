@@ -66,7 +66,7 @@ Omega linked-list FIFOs impose an elaboration constraint that \texttt{FIFO\_DEPT
 
 \begin{table*}[t]
     \center
-    \caption{Yosys elaboration and Xilinx Vivado~2025.1 OOC synthesis comparison at 4 and 8 ports (\texttt{xc7a200tfbg676-2}, 250\,MHz / 4.000\,ns).}
+    \caption{Yosys elaboration and Xilinx Vivado~2026.2 OOC synthesis comparison at 4 and 8 ports (\texttt{xc7a200tfbg676-2}, 250\,MHz / 4.000\,ns).}
     \label{tbl:vivado}
     \footnotesize
     \setlength{\tabcolsep}{3.5pt}
@@ -75,23 +75,23 @@ Omega linked-list FIFOs impose an elaboration constraint that \texttt{FIFO\_DEPT
     Architecture & Ports & Yosys Cells & Yosys Mems & Vivado LUTs (Logic+LUTRAM) & Regs & BRAM & WNS (ns) & Est.\ $F_{\max}$ (MHz) \\
     \hline
     \texttt{omega}               & 4 & 1365 & 32 & 2242 (1766+476) & 3557 & 10 & +1.011 & 335 \\
-    \texttt{dp\_omega}           & 4 & 1337 & 30 & \textbf{1648} (1172+476) & \textbf{2366} & 10 & +1.013 & 335 \\
-    \texttt{fully\_connected}    & 4 & 2215 & 44 & 3651 (1659+1992) & 4322 &  4 & +1.030 & 337 \\
-    \texttt{dp\_fully\_connected}& 4 & 1261 & 26 & 2096 (936+1160) & 2822 &  \textbf{4} & \textbf{+1.433} & \textbf{390} \\
+    \texttt{dp\_omega}           & 4 & 1337 & 30 & \textbf{1640} (1172+468) & \textbf{2366} & 10 & +1.013 & 335 \\
+    \texttt{fully\_connected}    & 4 & 2215 & 44 & 3611 (1659+1952) & 4322 &  4 & +1.030 & 337 \\
+    \texttt{dp\_fully\_connected}& 4 & 1261 & 26 & 2088 (936+1152) & 2822 &  \textbf{4} & \textbf{+1.433} & \textbf{390} \\
     \hline
     \texttt{omega}               & 8 & 2825 & 64 & 5690 (4740+950) & 9489 & 20 & +0.990 & 332 \\
     \texttt{dp\_omega}           & 8 & 2729 & 60 & \textbf{4496} (3544+952) & \textbf{7156} & 20 & +1.011 & 335 \\
-    \texttt{fully\_connected}    & 8 & 7783 & 168 & 13523 (6147+7376) & 14666 &  8 & +0.594 & 294 \\
-    \texttt{dp\_fully\_connected}& 8 & 4429 & 84 & 7277 (3293+3984) & 8690 &  \textbf{8} & \textbf{+1.030} & \textbf{337} \\
+    \texttt{fully\_connected}    & 8 & 7783 & 168 & 13219 (6115+7104) & 14666 &  8 & +0.594 & 294 \\
+    \texttt{dp\_fully\_connected}& 8 & 4429 & 84 & 7197 (3293+3904) & 8690 &  \textbf{8} & \textbf{+1.030} & \textbf{337} \\
     \hline
     \end{tabular}
 \end{table*}
 
-Table~\ref{tbl:vivado} reports Yosys structural metrics alongside Vivado~2025.1 Artix-7 implementation results (zero failing endpoints in every configuration). Crossbar lane FIFOs make \texttt{fully\_connected} grow quadratically in LUTs and registers ($O(N^2)$), nearly quadrupling from 4 to 8 ports (3{,}651 to 13{,}523 LUTs) while Yosys cell counts expand further to 29{,}639 at 16 ports. True dual-port banking halves crossbar buffering, cutting 8-port \texttt{dp\_fully\_connected} LUTs by 46.2\% (13{,}523 to 7{,}277) and registers by 40.7\% (14{,}666 to 8{,}690) while using only 8 \texttt{RAMB36E1} tiles and improving estimated $F_{\max}$ from 294\,MHz to 337\,MHz (and 390\,MHz at 4 ports). Meanwhile, \texttt{omega} and \texttt{dp\_omega} scale cleanly at $O(N \log N)$ (13{,}193 and 11{,}977 Yosys cells even at 32 ports vs.\ 59{,}277 for 32-port \texttt{dp\_fully\_connected}), with \texttt{dp\_omega} requiring 21.0\% fewer LUTs (4{,}496 vs.\ 5{,}690) and 24.6\% fewer registers than \texttt{omega} at 8 ports and reaching 335\,MHz.
+Table~\ref{tbl:vivado} reports Yosys structural metrics alongside Vivado~2026.2 Artix-7 implementation results (zero failing endpoints in every configuration). Crossbar lane FIFOs make \texttt{fully\_connected} grow quadratically in LUTs and registers ($O(N^2)$), nearly quadrupling from 4 to 8 ports (3{,}611 to 13{,}219 LUTs) while Yosys cell counts expand further to 29{,}639 at 16 ports. True dual-port banking halves crossbar buffering, cutting 8-port \texttt{dp\_fully\_connected} LUTs by 45.6\% (13{,}219 to 7{,}197) and registers by 40.7\% (14{,}666 to 8{,}690) while using only 8 \texttt{RAMB36E1} tiles and improving estimated $F_{\max}$ from 294\,MHz to 337\,MHz (and 390\,MHz at 4 ports). Meanwhile, \texttt{omega} and \texttt{dp\_omega} scale cleanly at $O(N \log N)$ (13{,}193 and 11{,}977 Yosys cells even at 32 ports vs.\ 59{,}277 for 32-port \texttt{dp\_fully\_connected}), with \texttt{dp\_omega} requiring 21.0\% fewer LUTs (4{,}496 vs.\ 5{,}690) and 24.6\% fewer registers than \texttt{omega} at 8 ports and reaching 335\,MHz.
 
 \begin{table}[t]
     \center
-    \caption{Measured 8-port Artix-7 (\texttt{xc7a200tfbg676-2}, 250\,MHz) timing and BRAM evolution across \texttt{banked-mpm} revisions.}
+    \caption{Measured 8-port Artix-7 (\texttt{xc7a200tfbg676-2}, 250\,MHz) timing and BRAM evolution across \texttt{banked-mpm} revisions (final checkpoints measured on Vivado~2026.2).}
     \label{tbl:evolution}
     \footnotesize
     \setlength{\tabcolsep}{2.2pt}
@@ -101,8 +101,8 @@ Table~\ref{tbl:vivado} reports Yosys structural metrics alongside Vivado~2025.1 
     \hline
     FC (vertical RR, BRAM bufs)      &  6398 &  4178 & 208 & $-0.291$ & 233 \\
     FC (WC RR + dist.\ RAM)          & 14540 & 14818 &   8 & $-0.153$ & 241 \\
-    FC (final pipelined)             & 13523 & 14666 &   8 & $+0.594$ & 294 \\
-    DP-FC (final pipelined)          &  7277 &  8690 &   8 & $\mathbf{+1.030}$ & \textbf{337} \\
+    FC (final pipelined)             & 13219 & 14666 &   8 & $+0.594$ & 294 \\
+    DP-FC (final pipelined)          &  7197 &  8690 &   8 & $\mathbf{+1.030}$ & \textbf{337} \\
     \hline
     Omega (initial baseline)         &  6436 &  9816 &  20 & $-1.243$ & 191 \\
     Omega (final pipelined)          &  5690 &  9489 &  20 & $+0.990$ & 332 \\
