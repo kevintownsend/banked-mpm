@@ -7,6 +7,8 @@ A living, self-contained SystemVerilog (IEEE 1800) collection of banked, unsegme
 
 > **Relationship to the 2015 paper:** This repository is independent from the archival paper repo ([`A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems`](https://github.com/kevintownsend/A-Scalable-Unsegmented-Multi-port-Memory-for-FPGA-based-Systems)). While it starts from the two baseline architectures introduced in the 2015 IJRC paper (*"A Scalable Unsegmented Multi-port Memory for FPGA-based Systems"*), `banked-mpm` is no longer tied to reproducing the paper's exact implementation. It is maintained as an evolving codebase meant to improve on the original designs and provide a verified jumping-off point for engineers—and AI-assisted RTL workflows—building custom banked multi-port memories. Day-to-day microarchitecture, pipeline, and benchmark notes live in [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), alongside an evolving LaTeX draft in `docs/paper_draft/`.
 
+> **Banking is one of several methods.** The [guide to multi-port memories](https://krtownsend.com/multi-port-memories/) compares it with multi-pumping, live value tables, and XOR. The guide's repository, [`multi-port-memories`](https://github.com/kevintownsend/multi-port-memories), has one tested design for each method. Its banked memory comes from `dp_fully_connected` in this repository.
+
 ---
 
 ## Why This Repo
