@@ -150,6 +150,8 @@ Columns of 2-cycle pipelined Banyan switches route all `N` ports simultaneously 
 
 Maintains `PORTS` logical FIFOs ("colors") inside a single shared RAM block alongside a free-list pointer RAM. Each color reserves one empty tail slot, so usable capacity is `FIFO_DEPTH - PORTS` items (requiring `FIFO_DEPTH > PORTS`).
 
+New to this idea? [This page](https://krtownsend.com/linked_list_fifo/) steps through a [simpler version](https://github.com/kevintownsend/linked_list_fifo), which keeps its free slots in a linked list instead of a stack.
+
 | Initial | Cycle 1 (push) | Cycle 2 (pop) | Cycle 3 (push + pop) |
 | :---: | :---: | :---: | :---: |
 | ![Initial](./docs/linked_list_fifo_1.png) | ![Cycle 1](./docs/linked_list_fifo_2.png) | ![Cycle 2](./docs/linked_list_fifo_3.png) | ![Cycle 3](./docs/linked_list_fifo_4.png) |
